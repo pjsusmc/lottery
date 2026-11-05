@@ -57,9 +57,10 @@ class PickGenerator {
     required int count,
     CodexAnalysis? codex,
     CodexTier codexMaxTier = CodexTier.best,
+    bool codexDue = false,
   }) {
     if (weighting == Weighting.codex && codex != null) {
-      return _generateCodex(game, stats, codex, codexMaxTier, count);
+      return _generateCodex(game, stats, codex, codexMaxTier, count, codexDue);
     }
     final wWeights = _weights(game.whiteMax, stats.whiteCounts, stats.whiteGap, stats.n, weighting);
     final bWeights = _weights(game.bonusMax, stats.bonusCounts, stats.bonusGap, stats.n, weighting);
@@ -101,10 +102,16 @@ class PickGenerator {
   /// Codex mode: choose a template from the allowed tiers (in proportion to
   /// its true probability), then fill each group with random numbers from it.
   /// Every number within a group is equally likely.
+  ///
+  /// With [due], a pattern's weight is multiplied by (1 + overdue), so a
+  /// pattern that just hit keeps its normal weight and one that has been gone
+  /// for twice its usual wait gets 3x.
   List<Ticket> _generateCodex(GameConfig game, GameStats stats, CodexAnalysis codex,
-      CodexTier maxTier, int count) {
+      CodexTier maxTier, int count, bool due) {
     final allowed = codex.templates.where((t) => t.tier.index <= maxTier.index).toList();
-    final tWeights = allowed.map((t) => t.probability).toList();
+    final tWeights = allowed
+        .map((t) => due ? t.probability * (1 + t.overdue(codex.n)) : t.probability)
+        .toList();
     final bWeights = List<double>.generate(game.bonusMax + 1, (i) => i == 0 ? 0.0 : 1.0);
     final out = <Ticket>[];
     final seen = <String>{};

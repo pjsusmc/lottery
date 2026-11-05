@@ -39,6 +39,7 @@ class _GameScreenState extends State<GameScreen> {
   GameStats? _stats;
   CodexAnalysis? _codex;
   CodexTier _codexTier = CodexTier.best;
+  bool _codexDue = false;
   int _matrixDraws = 0;
 
   @override
@@ -100,6 +101,7 @@ class _GameScreenState extends State<GameScreen> {
         count: _count,
         codex: _codex,
         codexMaxTier: _codexTier,
+        codexDue: _codexDue,
       );
     });
   }
@@ -224,6 +226,17 @@ class _GameScreenState extends State<GameScreen> {
                     ],
                     onChanged: (v) => setState(() => _codexTier = v!),
                   ),
+                if (_weighting == Weighting.codex)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Favor due patterns'),
+                    subtitle: const Text(
+                        'Patterns that have gone longer than usual without hitting '
+                        'get picked more often. For fun only: a pattern\'s odds are '
+                        'the same every draw.'),
+                    value: _codexDue,
+                    onChanged: (v) => setState(() => _codexDue = v),
+                  ),
                 if (_weighting != Weighting.codex)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -290,7 +303,7 @@ class _GameScreenState extends State<GameScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              BallRow(game: g, whites: t.whites, bonus: t.bonus),
+                              BallRow(game: g, whites: t.whites, bonus: t.bonus, groupOf: _codex?.groupOf),
                               _templateLine(t.whites),
                             ],
                           ),
@@ -360,7 +373,7 @@ class _GameScreenState extends State<GameScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              BallRow(game: g, whites: t.whites, bonus: t.bonus, matchWhites: mw, matchBonus: mb, size: 32),
+              BallRow(game: g, whites: t.whites, bonus: t.bonus, matchWhites: mw, matchBonus: mb, size: 32, groupOf: _codex?.groupOf),
               _templateLine(t.whites),
               if (latest != null)
                 Padding(
@@ -387,18 +400,24 @@ class _GameScreenState extends State<GameScreen> {
     final c = _codex;
     if (c == null) return const SizedBox.shrink();
     final t = c.templateOf(whites);
+    final counts = c.countsOf(whites);
     return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Row(children: [
-        _tierDot(t.tier),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            'Template ${t.label} · ${t.tier.label} · 1 in ${t.oneIn.round()} draws',
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (var i = 0; i < 4; i++) GroupTag(i, suffix: '${counts[i]}', fontSize: 11),
+          const SizedBox(width: 4),
+          _tierDot(t.tier),
+          Text(
+            '${t.label} · ${t.tier.label} · 1 in ${t.oneIn.round()} draws · '
+            '${t.gap == null ? 'not hit in window' : t.gap == 0 ? 'hit last draw' : 'last hit ${t.gap} draws ago'}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
@@ -441,10 +460,18 @@ class _GameScreenState extends State<GameScreen> {
                 ),
                 const SizedBox(height: 8),
                 for (var i = 0; i < 4; i++)
-                  Text('${codexGroupShort[i]} · ${codexGroupNames[i]}: '
-                      '${c.groups[i].length} numbers '
-                      '(${c.groups[i].first}, ${c.groups[i][1]} … ${c.groups[i].last})',
-                      style: textTheme.bodySmall),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(children: [
+                      GroupTag(i, fontSize: 11),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text('${codexGroupNames[i]}: ${c.groups[i].length} numbers '
+                            '(${c.groups[i].first}, ${c.groups[i][1]} … ${c.groups[i].last})',
+                            style: textTheme.bodySmall),
+                      ),
+                    ]),
+                  ),
                 const SizedBox(height: 8),
                 Text(
                   'Best templates cover ${pct(c.coverage(CodexTier.best))} of all possible '
@@ -476,6 +503,7 @@ class _GameScreenState extends State<GameScreen> {
                     Expanded(flex: 3, child: Text('Odds', style: textTheme.labelMedium)),
                     Expanded(flex: 2, child: Text('Expected', textAlign: TextAlign.right, style: textTheme.labelMedium)),
                     Expanded(flex: 2, child: Text('Actual', textAlign: TextAlign.right, style: textTheme.labelMedium)),
+                    Expanded(flex: 2, child: Text('Last', textAlign: TextAlign.right, style: textTheme.labelMedium)),
                   ]),
                 ),
                 const Divider(height: 1),
@@ -501,6 +529,18 @@ class _GameScreenState extends State<GameScreen> {
                         child: Text('${t.actual}',
                             textAlign: TextAlign.right,
                             style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          t.gap == null ? '—' : '${t.gap}',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            // Bold when gone longer than its usual wait.
+                            fontWeight: t.overdue(c.n) > 1 ? FontWeight.w700 : FontWeight.w400,
+                            color: t.overdue(c.n) > 1 ? Theme.of(context).colorScheme.error : null,
+                          ),
+                        ),
                       ),
                     ]),
                   ),
@@ -778,7 +818,7 @@ class _GameScreenState extends State<GameScreen> {
             ),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: BallRow(game: g, whites: d.whites, bonus: d.bonus, size: 30),
+              child: BallRow(game: g, whites: d.whites, bonus: d.bonus, size: 30, groupOf: _codex?.groupOf),
             ),
             trailing: d.jackpot != null && d.jackpot! > 0
                 ? Text(formatMoney(d.jackpot!), style: Theme.of(context).textTheme.labelSmall)

@@ -38,8 +38,13 @@ class CodexTemplate {
   final double probability;
   final CodexTier tier;
   final int actual; // times it happened in the analysed draws
+  final int? gap; // draws since it last hit (0 = latest draw); null = not in window
 
-  const CodexTemplate(this.counts, this.probability, this.tier, this.actual);
+  const CodexTemplate(this.counts, this.probability, this.tier, this.actual, this.gap);
+
+  /// How many "expected waits" since this pattern last hit. 1.0 means it has
+  /// been gone exactly as long as it normally takes to come up once.
+  double overdue(int draws) => (gap ?? draws) * probability;
 
   String get label => counts.join('-');
   String get key => label;
@@ -67,9 +72,11 @@ class CodexAnalysis {
 
     // Count how often each template actually appeared.
     final actual = <String, int>{};
-    for (final d in draws) {
-      final k = _countsFor(d.whites, lowMax).join('-');
+    final lastHit = <String, int>{};
+    for (var i = 0; i < draws.length; i++) {
+      final k = _countsFor(draws[i].whites, lowMax).join('-');
       actual[k] = (actual[k] ?? 0) + 1;
+      lastHit.putIfAbsent(k, () => i); // draws are newest first
     }
 
     // Enumerate all ways to spread the balls across 4 groups.
@@ -103,7 +110,8 @@ class CodexAnalysis {
                   ? CodexTier.occasional
                   : CodexTier.rare;
       cum += p;
-      templates.add(CodexTemplate(counts, p, tier, actual[counts.join('-')] ?? 0));
+      final key = counts.join('-');
+      templates.add(CodexTemplate(counts, p, tier, actual[key] ?? 0, lastHit[key]));
     }
     return CodexAnalysis._(g, lowMax, groups, templates, draws.length);
   }
@@ -122,6 +130,12 @@ class CodexAnalysis {
     }
     return c;
   }
+
+  /// 0 = LO, 1 = LE, 2 = HO, 3 = HE.
+  int groupOf(int number) => _groupIndex(number, lowMax);
+
+  /// Count of numbers per group, in LO-LE-HO-HE order.
+  List<int> countsOf(List<int> whites) => _countsFor(whites, lowMax);
 
   CodexTemplate templateOf(List<int> whites) {
     final key = _countsFor(whites, lowMax).join('-');

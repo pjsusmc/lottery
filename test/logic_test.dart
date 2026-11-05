@@ -105,4 +105,22 @@ void main() {
       expect(x.whites.toSet().length, 5);
     }
   });
+
+  test('Codex due mode tracks last hit and still uses Best templates', () {
+    final rng = Random(3);
+    final draws = List.generate(200, (i) {
+      final w = (List.generate(69, (j) => j + 1)..shuffle(rng)).take(5).toList()..sort();
+      return Draw(date: DateTime(2026, 1, 1).subtract(Duration(days: i)), whites: w, bonus: rng.nextInt(26) + 1);
+    });
+    final c = CodexAnalysis.compute(powerball, draws);
+    expect(c.templateOf(draws.first.whites).gap, 0);
+    final s = GameStats.compute(draws, powerball);
+    final t = PickGenerator(Random(9)).generate(
+        game: powerball, stats: s, weighting: Weighting.codex, patternFilter: false,
+        count: 10, codex: c, codexMaxTier: CodexTier.best, codexDue: true);
+    expect(t.length, 10);
+    for (final x in t) {
+      expect(c.templateOf(x.whites).tier, CodexTier.best);
+    }
+  });
 }
