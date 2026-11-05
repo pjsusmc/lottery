@@ -1,0 +1,145 @@
+import 'package:flutter/material.dart';
+
+import '../games.dart';
+import '../repository.dart';
+import '../widgets/balls.dart';
+import 'game_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _futures = <String, Future<GameData>>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  void _loadAll({bool force = false}) {
+    for (final g in allGames) {
+      _futures[g.id] = LotteryRepository.instance.load(g, force: force);
+    }
+  }
+
+  Future<void> _refresh() async {
+    setState(() => _loadAll(force: true));
+    await Future.wait(_futures.values.map((f) => f.catchError((_) => GameData(const [], DateTime.now()))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('NC Lottery Picker')),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            for (final g in allGames)
+              _GameCard(
+                game: g,
+                future: _futures[g.id]!,
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => GameScreen(game: g)),
+                  );
+                  if (mounted) setState(_loadAll);
+                },
+              ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                'Results come from nclottery.com. Always confirm numbers with the '
+                'official NC Education Lottery results. Every draw is random: no '
+                'pick method changes your odds of winning.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GameCard extends StatelessWidget {
+  final GameConfig game;
+  final Future<GameData> future;
+  final VoidCallback onTap;
+
+  const _GameCard({required this.game, required this.future, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              color: game.color,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(game.name,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                  ),
+                  Text(game.schedule, style: const TextStyle(color: Colors.white70)),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: FutureBuilder<GameData>(
+                future: future,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return const LinearProgressIndicator();
+                  }
+                  if (snap.hasError) {
+                    return Text('Could not load results: ${snap.error}',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error));
+                  }
+                  final data = snap.data!;
+                  final latest = data.draws.where((d) => !d.isDoubleDraw).firstOrNull;
+                  if (latest == null) return const Text('No draws found.');
+                  final d = latest.date;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Latest draw · ${d.month}/${d.day}/${d.year}',
+                          style: Theme.of(context).textTheme.labelLarge),
+                      const SizedBox(height: 8),
+                      BallRow(game: game, whites: latest.whites, bonus: latest.bonus),
+                      if (latest.jackpot != null && latest.jackpot! > 0) ...[
+                        const SizedBox(height: 8),
+                        Text('Jackpot: ${formatMoney(latest.jackpot!)}'),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String formatMoney(double v) {
+  if (v >= 1e9) return '\$${(v / 1e9).toStringAsFixed(2)} billion';
+  if (v >= 1e6) return '\$${(v / 1e6).toStringAsFixed(0)} million';
+  return '\$${v.toStringAsFixed(0)}';
+}

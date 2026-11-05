@@ -1,0 +1,76 @@
+# NC Lottery Picker
+
+Flutter app that downloads Powerball, Mega Millions and Millionaire for Life
+results from nclottery.com, shows the patterns in them, and generates picks.
+
+## Set up (once)
+
+1. Install Flutter (https://docs.flutter.dev/get-started/install/windows) and
+   Android Studio, then run `flutter doctor` until Android shows a green check.
+2. In PowerShell, from this folder:
+
+   ```powershell
+   .\setup.ps1
+   ```
+
+   (If scripts are blocked: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`)
+
+3. On your Android phone turn on Developer options → USB debugging, plug it in, then:
+
+   ```powershell
+   flutter run --release
+   ```
+
+   Or build an installable file with `flutter build apk --release` and copy
+   `build\app\outputs\flutter-apk\app-release.apk` to the phone.
+
+iPhone: building for iOS needs a Mac with Xcode; the code itself works on iOS.
+
+## App icon
+
+Source art is in `assets/icon/` (`icon.svg`, plus PNGs). `setup.ps1` installs it;
+after editing the PNGs run `dart run flutter_launcher_icons`.
+
+## How far back the app looks
+
+Default is **every draw since the game's current number pools began**:
+
+| Game | Pools | Since | Draws (Nov 2026) |
+|---|---|---|---|
+| Powerball | 5 of 69 + 1 of 26 | Oct 7, 2015 | ~1,430 (Double Play excluded by default) |
+| Mega Millions | 5 of 70 + 1 of 24 | Apr 8, 2025 | ~165 |
+| Millionaire for Life | 5 of 58 + 1 of 5 | Feb 22, 2026 | ~255 (daily) |
+
+Older draws used different ball sets, so mixing them in skews the counts.
+Shorter windows (last 50/100/200 draws, last 12 months) are available but give
+each number only a few appearances, so "hot/cold" there is mostly noise.
+
+## Pick modes
+
+- **Pure random**, **Hot** (weighted toward frequent numbers) or **Due**
+  (weighted toward numbers not seen lately).
+- **Match typical draw patterns** (on by default): keeps the odd/even split,
+  low/high split and sum within the range ~75–80% of past draws fall in, and
+  skips any combination already drawn.
+
+- **Codex**: Lottery Codex-style combinatorial templates. Main numbers are split
+  into low-odd, low-even, high-odd and high-even groups; the 56 ways 5 numbers
+  can fall into those groups are ranked by exact probability and tiered
+  Best (~50% of all tickets, 12 templates) / Good / Occasional / Rare. Picks come
+  only from Best (or Best + Good) templates, never repeating a past combination.
+  The Codex tab lists all 56 templates with odds, expected count and actual NC count.
+  Every ticket shows its template and tier.
+
+The Patterns tab runs a chi-square test on the window; for all three games the
+counts are consistent with pure chance. No method changes the odds — the app is
+for organizing picks you'd make anyway.
+
+## Code
+
+- `lib/games.dart` – game rules, CSV columns, lookback advice
+- `lib/draw.dart` – CSV parsing and lookback windows
+- `lib/stats.dart` – frequencies, gaps, patterns, chi-square
+- `lib/codex.dart` – Codex template math
+- `lib/generator.dart` – pick generation
+- `lib/repository.dart` – download + on-phone cache (refreshes every 3 h) and saved picks
+- `lib/screens/` – UI
