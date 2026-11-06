@@ -396,7 +396,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   /// "Template 1-2-1-1 · Best · 1 in 31 draws" under a ticket.
-  Widget _templateLine(List<int> whites) {
+  Widget _templateLine(List<int> whites, {bool showLastHit = true}) {
     final c = _codex;
     if (c == null) return const SizedBox.shrink();
     final t = c.templateOf(whites);
@@ -412,8 +412,8 @@ class _GameScreenState extends State<GameScreen> {
           const SizedBox(width: 4),
           _tierDot(t.tier),
           Text(
-            '${t.label} · ${t.tier.label} · 1 in ${t.oneIn.round()} draws · '
-            '${t.gap == null ? 'not hit in window' : t.gap == 0 ? 'hit last draw' : 'last hit ${t.gap} draws ago'}',
+            '${t.label} · ${t.tier.label} · 1 in ${t.oneIn.round()} draws'
+            '${!showLastHit ? '' : t.gap == null ? ' · not hit in window' : t.gap == 0 ? ' · hit last draw' : ' · last hit ${t.gap} draws ago'}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -818,7 +818,13 @@ class _GameScreenState extends State<GameScreen> {
             ),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: BallRow(game: g, whites: d.whites, bonus: d.bonus, size: 30, groupOf: _codex?.groupOf),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  BallRow(game: g, whites: d.whites, bonus: d.bonus, size: 30, groupOf: _codex?.groupOf),
+                  _templateLine(d.whites, showLastHit: false),
+                ],
+              ),
             ),
             trailing: d.jackpot != null && d.jackpot! > 0
                 ? Text(formatMoney(d.jackpot!), style: Theme.of(context).textTheme.labelSmall)
