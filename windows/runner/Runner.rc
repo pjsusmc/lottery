@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.ncpicker" "\0"
-            VALUE "FileDescription", "nc_lottery_picker" "\0"
+            VALUE "FileDescription", "NC Lottery Picker" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "nc_lottery_picker" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.ncpicker. All rights reserved." "\0"
             VALUE "OriginalFilename", "nc_lottery_picker.exe" "\0"
-            VALUE "ProductName", "nc_lottery_picker" "\0"
+            VALUE "ProductName", "NC Lottery Picker" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
