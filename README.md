@@ -65,6 +65,20 @@ The Patterns tab runs a chi-square test on the window; for all three games the
 counts are consistent with pure chance. No method changes the odds — the app is
 for organizing picks you'd make anyway.
 
+## Scratch-offs tab
+
+Pulls every active game from nclottery.com/scratch-off-prizes-remaining (prize
+tiers, original odds, prizes left) and ticket prices from nclottery.com/scratch-off.
+
+- **Return now**: estimated prize dollars left per $1 of unsold tickets. Tickets
+  sold is estimated from claimed mid-size prizes (2x–20x the price, tiers with
+  1,000+ prizes); prizes under 2x the price are assumed unchanged because many
+  are cashed late. Checked against all 89 games: the estimate is unbiased
+  (median change vs. launch about 0).
+- Sort by return now, improvement since launch, top prizes vs. tickets left, or price.
+- Filter by price; games with no top prize left are hidden by default.
+- Tap a game for every prize tier with odds, prizes left and % left.
+
 ## Code
 
 - `lib/games.dart` – game rules, CSV columns, lookback advice
@@ -73,4 +87,5 @@ for organizing picks you'd make anyway.
 - `lib/codex.dart` – Codex template math
 - `lib/generator.dart` – pick generation
 - `lib/repository.dart` – download + on-phone cache (refreshes every 3 h) and saved picks
+- `lib/scratchers.dart` – scratch-off parsing and estimates
 - `lib/screens/` – UI

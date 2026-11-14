@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'draw.dart';
 import 'games.dart';
 import 'generator.dart';
+import 'scratchers.dart';
 
 class GameData {
   final List<Draw> draws; // newest first, full history from the file
@@ -14,6 +15,15 @@ class GameData {
   final String? warning;
 
   const GameData(this.draws, this.fetchedAt, {this.fromCache = false, this.warning});
+}
+
+class ScratchData {
+  final List<ScratchGame> games;
+  final DateTime fetchedAt;
+  final bool fromCache;
+  final String? warning;
+
+  const ScratchData(this.games, this.fetchedAt, {this.fromCache = false, this.warning});
 }
 
 /// Downloads NC Lottery results, caches them on the phone, and stores the
@@ -59,17 +69,74 @@ class LotteryRepository {
     }
   }
 
-  Future<String> _download(GameConfig g) async {
-    final res = await http.get(Uri.parse(g.url), headers: {
+  Future<String> _download(GameConfig g) => _get(g.url);
+
+  Future<String> _get(String url) async {
+    final res = await http.get(Uri.parse(url), headers: {
       'User-Agent':
           'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36',
-      'Accept': 'text/csv,application/vnd.ms-excel,*/*',
+      'Accept': 'text/csv,text/html,application/vnd.ms-excel,*/*',
     }).timeout(const Duration(seconds: 30));
     if (res.statusCode != 200) {
-      throw http.ClientException('HTTP ${res.statusCode} from ${g.url}');
+      throw http.ClientException('HTTP ${res.statusCode} from $url');
     }
     // The file is UTF-8; decode explicitly in case the header is unusual.
     return utf8.decode(res.bodyBytes, allowMalformed: true);
+  }
+
+  // ---- Scratch-offs ----
+
+  static const _prizesUrl = 'https://nclottery.com/scratch-off-prizes-remaining';
+  static const _listUrl = 'https://nclottery.com/scratch-off';
+  ScratchData? _scratchMemory;
+
+  Future<ScratchData> loadScratchers({bool force = false}) async {
+    final mem = _scratchMemory;
+    if (!force && mem != null && DateTime.now().difference(mem.fetchedAt) < _maxAge) {
+      return mem;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final cachedJson = prefs.getString('scratch_json');
+    final cachedAt = DateTime.tryParse(prefs.getString('scratch_at') ?? '');
+
+    List<ScratchGame>? fromCache() {
+      if (cachedJson == null) return null;
+      try {
+        return (jsonDecode(cachedJson) as List)
+            .map((e) => ScratchGame.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final cached = fromCache();
+    if (!force &&
+        cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _maxAge) {
+      return _scratchMemory = ScratchData(cached, cachedAt, fromCache: true);
+    }
+
+    try {
+      final results = await Future.wait([_get(_prizesUrl), _get(_listUrl)]);
+      final games = parseScratchGames(results[0], parsePrices(results[1]));
+      if (games.isEmpty) {
+        throw const FormatException('No scratch-off games found on the page.');
+      }
+      final now = DateTime.now();
+      await prefs.setString(
+          'scratch_json', jsonEncode(games.map((g) => g.toJson()).toList()));
+      await prefs.setString('scratch_at', now.toIso8601String());
+      return _scratchMemory = ScratchData(games, now);
+    } catch (e) {
+      if (cached != null && cachedAt != null) {
+        return _scratchMemory = ScratchData(cached, cachedAt,
+            fromCache: true,
+            warning: 'Could not reach nclottery.com — showing saved data. ($e)');
+      }
+      rethrow;
+    }
   }
 
   // ---- Saved picks ----

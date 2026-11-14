@@ -1,0 +1,356 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../repository.dart';
+import '../scratchers.dart';
+
+enum ScratchSort {
+  returnNow('Best return now'),
+  improved('Most improved since launch'),
+  topPrizes('Top prizes vs. tickets left'),
+  price('Price');
+
+  final String label;
+  const ScratchSort(this.label);
+}
+
+/// The Scratch-offs tab: ranks active NC scratch-off games by how much prize
+/// money is left per dollar of tickets left.
+class ScratchersView extends StatefulWidget {
+  const ScratchersView({super.key});
+
+  @override
+  State<ScratchersView> createState() => _ScratchersViewState();
+}
+
+class _ScratchersViewState extends State<ScratchersView> {
+  ScratchData? _data;
+  Object? _error;
+  bool _loading = true;
+
+  int? _price; // null = all prices
+  bool _hideNoTop = true;
+  ScratchSort _sort = ScratchSort.returnNow;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({bool force = false}) async {
+    if (force) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final d = await LotteryRepository.instance.loadScratchers(force: force);
+      if (!mounted) return;
+      setState(() {
+        _data = d;
+        _loading = false;
+      });
+      if (d.warning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(d.warning!)));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  List<ScratchGame> _visible() {
+    final games = _data!.games
+        .where((g) => _price == null || g.price == _price)
+        .where((g) => !_hideNoTop || g.hasTopPrize)
+        .toList();
+    int cmp(double a, double b) => b.compareTo(a);
+    switch (_sort) {
+      case ScratchSort.returnNow:
+        games.sort((a, b) => cmp(a.currentReturn, b.currentReturn));
+      case ScratchSort.improved:
+        games.sort((a, b) => cmp(a.improvement, b.improvement));
+      case ScratchSort.topPrizes:
+        games.sort((a, b) => cmp(a.topPrizeIndex, b.topPrizeIndex));
+      case ScratchSort.price:
+        games.sort((a, b) {
+          final c = a.price.compareTo(b.price);
+          return c != 0 ? c : cmp(a.currentReturn, b.currentReturn);
+        });
+    }
+    return games;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading && _data == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _data == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Could not load scratch-off data.\n$_error', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () => _load(force: true), child: const Text('Try again')),
+          ]),
+        ),
+      );
+    }
+    final data = _data!;
+    final prices = data.games.map((g) => g.price).toSet().toList()..sort();
+    final games = _visible();
+    final textTheme = Theme.of(context).textTheme;
+    final ago = DateTime.now().difference(data.fetchedAt);
+
+    return RefreshIndicator(
+      onRefresh: () => _load(force: true),
+      child: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('How this works', style: textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Each game has a fixed set of prizes. As tickets sell and prizes get '
+                    'claimed, what is left changes. "Return now" estimates how many cents '
+                    'of prizes are left for every \$1 of tickets still unsold. Higher is '
+                    'better; every game is still below 100%, so you lose on average.',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Tickets sold is estimated from claimed mid-size prizes. Claims show '
+                    'up a day or more late, and top prizes are counted at face value '
+                    '(before taxes or a lump-sum cut). ${data.games.length} active games · '
+                    'updated ${ago.inMinutes < 1 ? 'just now' : ago.inHours < 1 ? '${ago.inMinutes} min ago' : '${ago.inHours} h ago'} · pull down to refresh.',
+                    style: textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('All'),
+                selected: _price == null,
+                onSelected: (_) => setState(() => _price = null),
+              ),
+              for (final p in prices)
+                ChoiceChip(
+                  label: Text('\$$p'),
+                  selected: _price == p,
+                  onSelected: (_) => setState(() => _price = p),
+                ),
+            ],
+          ),
+          Row(children: [
+            const Text('Sort: '),
+            Expanded(
+              child: DropdownButton<ScratchSort>(
+                isExpanded: true,
+                value: _sort,
+                items: [
+                  for (final s in ScratchSort.values)
+                    DropdownMenuItem(value: s, child: Text(s.label)),
+                ],
+                onChanged: (v) => setState(() => _sort = v!),
+              ),
+            ),
+          ]),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Hide games with no top prize left'),
+            value: _hideNoTop,
+            onChanged: (v) => setState(() => _hideNoTop = v),
+          ),
+          if (games.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: Text('No games match these filters.')),
+            ),
+          for (var i = 0; i < games.length; i++) _gameCard(games[i], i + 1),
+        ],
+      ),
+    );
+  }
+
+  Widget _gameCard(ScratchGame g, int rank) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final diff = g.improvement * 100;
+    final trend = diff > 3
+        ? const Color(0xFF2E7D32)
+        : diff < -3
+            ? scheme.error
+            : scheme.onSurfaceVariant;
+    return Card(
+      child: InkWell(
+        onTap: () => _showDetails(g),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: scheme.primaryContainer,
+                  child: Text('\$${g.price}',
+                      style: TextStyle(
+                          color: scheme.onPrimaryContainer, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('$rank. ${g.name}',
+                          style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                      Text('Game ${g.number} · about ${(g.soldFraction * 100).round()}% sold',
+                          style: textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('${(g.currentReturn * 100).round()}%',
+                        style: textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800, color: trend)),
+                    Text('was ${(g.originalReturn * 100).round()}%', style: textTheme.bodySmall),
+                  ],
+                ),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Icon(g.hasTopPrize ? Icons.emoji_events : Icons.block,
+                    size: 18, color: g.hasTopPrize ? const Color(0xFFF9A825) : scheme.error),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Top prize ${_money(g.topTier.value)}: ${g.topLeft} of ${g.topTotal} left',
+                    style: TextStyle(color: g.hasTopPrize ? null : scheme.error),
+                  ),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showDetails(ScratchGame g) {
+    final textTheme = Theme.of(context).textTheme;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
+        builder: (context, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            Text(g.name, style: textTheme.titleLarge),
+            Text('Game ${g.number} · \$${g.price} ticket'
+                '${g.priceEstimated ? ' (price estimated)' : ''}'),
+            const SizedBox(height: 12),
+            _stat('Return now (estimate)', '${(g.currentReturn * 100).toStringAsFixed(1)}%'),
+            _stat('Return at launch', '${(g.originalReturn * 100).toStringAsFixed(1)}%'),
+            _stat('Tickets sold (estimate)', '${(g.soldFraction * 100).round()}%'),
+            _stat('Tickets printed (approx.)', _count(g.totalTickets)),
+            _stat('Odds of any prize at launch', '1 in ${g.originalAnyPrizeOdds.toStringAsFixed(2)}'),
+            const SizedBox(height: 12),
+            Text('Prizes', style: textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Row(children: [
+              Expanded(flex: 3, child: Text('Prize', style: textTheme.labelMedium)),
+              Expanded(flex: 3, child: Text('Odds 1 in', textAlign: TextAlign.right, style: textTheme.labelMedium)),
+              Expanded(flex: 3, child: Text('Left / total', textAlign: TextAlign.right, style: textTheme.labelMedium)),
+              Expanded(flex: 2, child: Text('% left', textAlign: TextAlign.right, style: textTheme.labelMedium)),
+            ]),
+            const Divider(),
+            for (final t in g.tiers)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Expanded(flex: 3, child: Text(_money(t.value))),
+                  Expanded(
+                      flex: 3,
+                      child: Text(_count(t.odds), textAlign: TextAlign.right)),
+                  Expanded(
+                      flex: 3,
+                      child: Text('${_count(t.remaining.toDouble())} / ${_count(t.total.toDouble())}',
+                          textAlign: TextAlign.right)),
+                  Expanded(
+                      flex: 2,
+                      child: Text('${(t.fractionLeft * 100).round()}%',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: t.remaining == 0 ? Theme.of(context).colorScheme.error : null))),
+                ]),
+              ),
+            const SizedBox(height: 12),
+            Text(
+              'A tier with a higher "% left" than the tickets-left share '
+              '(${((1 - g.soldFraction) * 100).round()}%) is richer than average right now.',
+              style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              icon: const Icon(Icons.copy, size: 18),
+              label: const Text('Copy game page link'),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: g.url));
+                Navigator.of(context).pop();
+                ScaffoldMessenger.of(this.context)
+                    .showSnackBar(const SnackBar(content: Text('Link copied')));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stat(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          Expanded(child: Text(label)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ]),
+      );
+}
+
+String _count(double v) {
+  final whole = v.round();
+  if (v != whole && v < 1000) return v.toStringAsFixed(2);
+  final s = whole.toString();
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+String _money(double v) => '\$${_count(v)}';

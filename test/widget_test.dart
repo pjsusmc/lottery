@@ -1,30 +1,29 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:nc_lottery_picker/main.dart';
+import 'package:nc_lottery_picker/codex.dart';
+import 'package:nc_lottery_picker/games.dart';
+import 'package:nc_lottery_picker/widgets/balls.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('BallRow shows numbers, bonus ball and LO/LE/HO/HE tags', (tester) async {
+    final codex = CodexAnalysis.compute(powerball, const []);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: BallRow(
+          game: powerball,
+          whites: const [7, 12, 41, 56, 63],
+          bonus: 23,
+          groupOf: codex.groupOf,
+        ),
+      ),
+    ));
+    for (final n in ['7', '12', '41', '56', '63', '23']) {
+      expect(find.text(n), findsOneWidget);
+    }
+    // 7 = low odd, 12 = low even, 41 & 63 = high odd, 56 = high even
+    expect(find.text('LO'), findsOneWidget);
+    expect(find.text('LE'), findsOneWidget);
+    expect(find.text('HO'), findsNWidgets(2));
+    expect(find.text('HE'), findsOneWidget);
   });
 }

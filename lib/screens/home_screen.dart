@@ -4,6 +4,7 @@ import '../games.dart';
 import '../repository.dart';
 import '../widgets/balls.dart';
 import 'game_screen.dart';
+import 'scratchers_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -14,6 +15,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _futures = <String, Future<GameData>>{};
+  int _tab = 0;
 
   @override
   void initState() {
@@ -35,8 +37,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('NC Lottery Picker')),
-      body: RefreshIndicator(
+      appBar: AppBar(title: Text(_tab == 0 ? 'NC Lottery Picker' : 'Scratch-offs')),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.casino_outlined), selectedIcon: Icon(Icons.casino), label: 'Draw games'),
+          NavigationDestination(icon: Icon(Icons.confirmation_number_outlined), selectedIcon: Icon(Icons.confirmation_number), label: 'Scratch-offs'),
+        ],
+      ),
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          _drawGames(context),
+          const ScratchersView(),
+        ],
+      ),
+    );
+  }
+
+  Widget _drawGames(BuildContext context) {
+    return RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
           padding: const EdgeInsets.all(12),
@@ -64,7 +85,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 }
