@@ -20,10 +20,12 @@ class GameData {
 class ScratchData {
   final List<ScratchGame> games;
   final DateTime fetchedAt;
+  final DateTime? claimsThrough; // NC's own data date
   final bool fromCache;
   final String? warning;
 
-  const ScratchData(this.games, this.fetchedAt, {this.fromCache = false, this.warning});
+  const ScratchData(this.games, this.fetchedAt,
+      {this.claimsThrough, this.fromCache = false, this.warning});
 }
 
 /// Downloads NC Lottery results, caches them on the phone, and stores the
@@ -98,6 +100,7 @@ class LotteryRepository {
     final prefs = await SharedPreferences.getInstance();
     final cachedJson = prefs.getString('scratch_json');
     final cachedAt = DateTime.tryParse(prefs.getString('scratch_at') ?? '');
+    final cachedThrough = DateTime.tryParse(prefs.getString('scratch_through') ?? '');
 
     List<ScratchGame>? fromCache() {
       if (cachedJson == null) return null;
@@ -115,7 +118,8 @@ class LotteryRepository {
         cached != null &&
         cachedAt != null &&
         DateTime.now().difference(cachedAt) < _maxAge) {
-      return _scratchMemory = ScratchData(cached, cachedAt, fromCache: true);
+      return _scratchMemory =
+          ScratchData(cached, cachedAt, claimsThrough: cachedThrough, fromCache: true);
     }
 
     try {
@@ -125,13 +129,18 @@ class LotteryRepository {
         throw const FormatException('No scratch-off games found on the page.');
       }
       final now = DateTime.now();
+      final through = parseClaimsThrough(results[0]);
       await prefs.setString(
           'scratch_json', jsonEncode(games.map((g) => g.toJson()).toList()));
       await prefs.setString('scratch_at', now.toIso8601String());
-      return _scratchMemory = ScratchData(games, now);
+      if (through != null) {
+        await prefs.setString('scratch_through', through.toIso8601String());
+      }
+      return _scratchMemory = ScratchData(games, now, claimsThrough: through);
     } catch (e) {
       if (cached != null && cachedAt != null) {
         return _scratchMemory = ScratchData(cached, cachedAt,
+            claimsThrough: cachedThrough,
             fromCache: true,
             warning: 'Could not reach nclottery.com — showing saved data. ($e)');
       }

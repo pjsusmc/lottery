@@ -64,4 +64,12 @@ void main() {
     expect(back.currentReturn, closeTo(g.currentReturn, 1e-9));
     expect(back.tiers.length, g.tiers.length);
   });
+
+  test('reads NC claims-through date', () {
+    expect(
+        parseClaimsThrough('Remaining prizes are updated daily and shows prizes not yet '
+            'claimed through 11/17/2026. A status of'),
+        DateTime(2026, 11, 17));
+    expect(parseClaimsThrough('nothing here'), isNull);
+  });
 }

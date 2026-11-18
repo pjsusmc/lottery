@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 
 import 'screens/home_screen.dart';
@@ -12,6 +14,15 @@ class LotteryApp extends StatelessWidget {
     return MaterialApp(
       title: 'NC Lottery Picker',
       debugShowCheckedModeBanner: false,
+      // Let the mouse drag lists too, so pull-to-refresh works on Windows.
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        dragDevices: {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+        },
+      ),
       theme: ThemeData(
         colorSchemeSeed: const Color(0xFF1565C0),
         useMaterial3: true,

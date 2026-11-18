@@ -23,7 +23,7 @@ class ScratchersView extends StatefulWidget {
   State<ScratchersView> createState() => _ScratchersViewState();
 }
 
-class _ScratchersViewState extends State<ScratchersView> {
+class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObserver {
   ScratchData? _data;
   Object? _error;
   bool _loading = true;
@@ -35,7 +35,20 @@ class _ScratchersViewState extends State<ScratchersView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Coming back to the app: reload if the saved data is over 3 hours old.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_loading) _load();
   }
 
   Future<void> _load({bool force = false}) async {
@@ -54,6 +67,12 @@ class _ScratchersViewState extends State<ScratchersView> {
       });
       if (d.warning != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(d.warning!)));
+      } else if (force) {
+        final t = d.claimsThrough;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(t == null
+                ? 'Scratch-off data refreshed'
+                : 'Refreshed · NC data through ${t.month}/${t.day}/${t.year}')));
       }
     } catch (e) {
       if (!mounted) return;
@@ -132,10 +151,43 @@ class _ScratchersViewState extends State<ScratchersView> {
                   Text(
                     'Tickets sold is estimated from claimed mid-size prizes. Claims show '
                     'up a day or more late, and top prizes are counted at face value '
-                    '(before taxes or a lump-sum cut). ${data.games.length} active games · '
-                    'updated ${ago.inMinutes < 1 ? 'just now' : ago.inHours < 1 ? '${ago.inMinutes} min ago' : '${ago.inHours} h ago'} · pull down to refresh.',
+                    '(before taxes or a lump-sum cut).',
                     style: textTheme.bodySmall,
                   ),
+                  const Divider(height: 20),
+                  Row(children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            data.claimsThrough == null
+                                ? 'NC data date unknown'
+                                : 'NC prize counts through '
+                                    '${data.claimsThrough!.month}/${data.claimsThrough!.day}/${data.claimsThrough!.year}',
+                            style: textTheme.labelLarge,
+                          ),
+                          Text(
+                            '${data.games.length} active games · downloaded '
+                            '${ago.inMinutes < 1 ? 'just now' : ago.inHours < 1 ? '${ago.inMinutes} min ago' : ago.inHours < 48 ? '${ago.inHours} h ago' : '${ago.inDays} days ago'}'
+                            ' · NC updates once a day',
+                            style: textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    _loading
+                        ? const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: SizedBox(
+                                width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                          )
+                        : IconButton.filledTonal(
+                            tooltip: 'Refresh now',
+                            icon: const Icon(Icons.refresh),
+                            onPressed: () => _load(force: true),
+                          ),
+                  ]),
                 ],
               ),
             ),
