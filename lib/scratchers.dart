@@ -28,6 +28,16 @@ class ScratchGame {
   final bool priceEstimated;
   final List<PrizeTier> tiers; // highest value first
 
+  /// True when the state only publishes the top prize (Georgia): [tiers] then
+  /// holds just that one level and returns can't be estimated.
+  final bool topOnly;
+
+  /// Published overall odds ("1 in X"), when known.
+  final double? overallOdds;
+
+  /// The game's page on the state lottery's site, when known.
+  final String? link;
+
   // Derived
   late final double totalTickets;
   late final double soldFraction;
@@ -42,11 +52,14 @@ class ScratchGame {
     required this.price,
     required this.priceEstimated,
     required List<PrizeTier> tiers,
+    this.topOnly = false,
+    this.overallOdds,
+    this.link,
   }) : tiers = [...tiers]..sort((a, b) => b.value.compareTo(a.value)) {
     _compute();
   }
 
-  String get url => 'https://nclottery.com/scratch-off/$number';
+  String get url => link ?? 'https://nclottery.com/scratch-off/$number';
 
   Map<String, dynamic> toJson() => {
         'n': number,
@@ -54,6 +67,9 @@ class ScratchGame {
         'p': price,
         'pe': priceEstimated,
         't': [for (final t in tiers) [t.value, t.odds, t.total, t.remaining]],
+        if (topOnly) 'top': true,
+        if (overallOdds != null) 'oo': overallOdds,
+        if (link != null) 'u': link,
       };
 
   factory ScratchGame.fromJson(Map<String, dynamic> j) => ScratchGame(
@@ -65,6 +81,9 @@ class ScratchGame {
           for (final t in j['t'] as List)
             PrizeTier((t[0] as num).toDouble(), (t[1] as num).toDouble(), t[2] as int, t[3] as int),
         ],
+        topOnly: j['top'] as bool? ?? false,
+        overallOdds: (j['oo'] as num?)?.toDouble(),
+        link: j['u'] as String?,
       );
   int get topLeft => topTier.remaining;
   int get topTotal => topTier.total;
@@ -74,6 +93,7 @@ class ScratchGame {
   /// Share of top prizes left compared with share of tickets left.
   /// Above 1 means the remaining tickets hold more than their share.
   double get topPrizeIndex {
+    if (topOnly) return topTier.fractionLeft;
     final left = 1 - soldFraction;
     return left <= 0.01 ? topTier.fractionLeft / 0.01 : topTier.fractionLeft / left;
   }
@@ -81,6 +101,15 @@ class ScratchGame {
   void _compute() {
     topTier = tiers.first;
     final p = price.toDouble();
+
+    if (topOnly) {
+      totalTickets = 0;
+      soldFraction = 0;
+      originalReturn = 0;
+      currentReturn = 0;
+      originalAnyPrizeOdds = overallOdds ?? 0;
+      return;
+    }
 
     // Total tickets printed: the tier with the most prizes gives the most
     // precise figure (odds × count).
@@ -113,6 +142,12 @@ class ScratchGame {
   }
 }
 
+/// "\$1,000" -> 1000. Shared with the data collectors in tool/.
+double parseMoney(String s) => _num(s);
+
+/// Decodes the few HTML entities that appear in game names.
+String decodeHtml(String s) => _decode(s);
+
 double _num(String s) =>
     double.tryParse(s.replaceAll('&nbsp;', '').replaceAll(RegExp(r'[$,\s]'), '')) ?? 0;
 
@@ -124,6 +159,7 @@ String _decode(String s) => s
     .replaceAll('&reg;', '®')
     .replaceAll('&trade;', '™')
     .replaceAll('&nbsp;', ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
 /// The date NC's prize counts run through ("...not yet claimed through 11/17/2026").

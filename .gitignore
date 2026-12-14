@@ -11,3 +11,4 @@ ios/Pods/
 
 # Local copy of lottery data for testing the web version
 web/data/
+tool/florida/node_modules/

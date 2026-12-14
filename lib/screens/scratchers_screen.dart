@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../repository.dart';
 import '../scratchers.dart';
+import '../states.dart';
 
 enum ScratchSort {
   returnNow('Best return now'),
@@ -14,8 +15,8 @@ enum ScratchSort {
   const ScratchSort(this.label);
 }
 
-/// The Scratch-offs tab: ranks active NC scratch-off games by how much prize
-/// money is left per dollar of tickets left.
+/// The Scratch-offs tab: ranks a state's active scratch-off games by how much
+/// prize money is left per dollar of tickets left.
 class ScratchersView extends StatefulWidget {
   const ScratchersView({super.key});
 
@@ -24,6 +25,7 @@ class ScratchersView extends StatefulWidget {
 }
 
 class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObserver {
+  ScratchState _state = scratchStates.first;
   ScratchData? _data;
   Object? _error;
   bool _loading = true;
@@ -36,6 +38,23 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    LotteryRepository.instance.savedScratchState().then((st) {
+      if (!mounted) return;
+      setState(() => _state = st);
+      _load();
+    });
+  }
+
+  void _pickState(ScratchState st) {
+    if (st == _state) return;
+    setState(() {
+      _state = st;
+      _data = null;
+      _error = null;
+      _loading = true;
+      _price = null;
+    });
+    LotteryRepository.instance.saveScratchState(st);
     _load();
   }
 
@@ -58,9 +77,11 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
         _error = null;
       });
     }
+    final st = _state;
     try {
-      final d = await LotteryRepository.instance.loadScratchers(force: force);
-      if (!mounted) return;
+      final d = await LotteryRepository.instance.loadScratchers(st, force: force);
+      // Ignore a late answer for a state the user has already left.
+      if (!mounted || st != _state) return;
       setState(() {
         _data = d;
         _loading = false;
@@ -72,10 +93,10 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(t == null
                 ? 'Scratch-off data refreshed'
-                : 'Refreshed · NC data through ${t.month}/${t.day}/${t.year}')));
+                : 'Refreshed · ${st.code} data through ${t.month}/${t.day}/${t.year}')));
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || st != _state) return;
       setState(() {
         _error = e;
         _loading = false;
@@ -89,7 +110,11 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
         .where((g) => !_hideNoTop || g.hasTopPrize)
         .toList();
     int cmp(double a, double b) => b.compareTo(a);
-    switch (_sort) {
+    // Top-prize-only states can't rank by return.
+    final sort = !_state.fullData && (_sort == ScratchSort.returnNow || _sort == ScratchSort.improved)
+        ? ScratchSort.topPrizes
+        : _sort;
+    switch (sort) {
       case ScratchSort.returnNow:
         games.sort((a, b) => cmp(a.currentReturn, b.currentReturn));
       case ScratchSort.improved:
@@ -105,21 +130,38 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
     return games;
   }
 
+  Widget _statePicker() => Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final st in scratchStates)
+            ChoiceChip(
+              label: Text(st.code),
+              tooltip: st.name,
+              selected: st == _state,
+              onSelected: (_) => _pickState(st),
+            ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    if (_loading && _data == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null && _data == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('Could not load scratch-off data.\n$_error', textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: () => _load(force: true), child: const Text('Try again')),
-          ]),
-        ),
+    if (_data == null) {
+      return ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          _statePicker(),
+          const SizedBox(height: 48),
+          if (_loading)
+            const Center(child: CircularProgressIndicator())
+          else
+            Column(children: [
+              Text('Could not load ${_state.name} scratch-off data.\n$_error',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: () => _load(force: true), child: const Text('Try again')),
+            ]),
+        ],
       );
     }
     final data = _data!;
@@ -133,14 +175,23 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
       child: ListView(
         padding: const EdgeInsets.all(12),
         children: [
+          _statePicker(),
+          const SizedBox(height: 8),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('How this works', style: textTheme.titleMedium),
+                  Text('${_state.name} scratch-offs', style: textTheme.titleMedium),
                   const SizedBox(height: 6),
+                  if (!_state.fullData)
+                    Text(
+                      '${_state.name} only publishes how many top prizes are left, not the '
+                      'other prize levels, so returns can\'t be estimated. Games are ranked by '
+                      'the share of their top prizes still unclaimed.',
+                    )
+                  else ...[
                   const Text(
                     'Each game has a fixed set of prizes. As tickets sell and prizes get '
                     'claimed, what is left changes. "Return now" estimates how many cents '
@@ -154,6 +205,7 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
                     '(before taxes or a lump-sum cut).',
                     style: textTheme.bodySmall,
                   ),
+                  ],
                   const Divider(height: 20),
                   Row(children: [
                     Expanded(
@@ -162,15 +214,15 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
                         children: [
                           Text(
                             data.claimsThrough == null
-                                ? 'NC data date unknown'
-                                : 'NC prize counts through '
+                                ? '${_state.name} data date not published'
+                                : '${_state.code} prize counts through '
                                     '${data.claimsThrough!.month}/${data.claimsThrough!.day}/${data.claimsThrough!.year}',
                             style: textTheme.labelLarge,
                           ),
                           Text(
                             '${data.games.length} active games · downloaded '
                             '${ago.inMinutes < 1 ? 'just now' : ago.inHours < 1 ? '${ago.inMinutes} min ago' : ago.inHours < 48 ? '${ago.inHours} h ago' : '${ago.inDays} days ago'}'
-                            ' · NC updates once a day',
+                            ' · source: ${_state.lottery}',
                             style: textTheme.bodySmall,
                           ),
                         ],
@@ -214,10 +266,11 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
             Expanded(
               child: DropdownButton<ScratchSort>(
                 isExpanded: true,
-                value: _sort,
+                value: _state.fullData || _sort == ScratchSort.price ? _sort : ScratchSort.topPrizes,
                 items: [
                   for (final s in ScratchSort.values)
-                    DropdownMenuItem(value: s, child: Text(s.label)),
+                    if (_state.fullData || s == ScratchSort.topPrizes || s == ScratchSort.price)
+                      DropdownMenuItem(value: s, child: Text(s.label)),
                 ],
                 onChanged: (v) => setState(() => _sort = v!),
               ),
@@ -273,19 +326,29 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
                     children: [
                       Text('$rank. ${g.name}',
                           style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                      Text('Game ${g.number} · about ${(g.soldFraction * 100).round()}% sold',
+                      Text(
+                          g.topOnly
+                              ? 'Game ${g.number}'
+                              : 'Game ${g.number} · about ${(g.soldFraction * 100).round()}% sold',
                           style: textTheme.bodySmall),
                     ],
                   ),
                 ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${(g.currentReturn * 100).round()}%',
-                        style: textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w800, color: trend)),
-                    Text('was ${(g.originalReturn * 100).round()}%', style: textTheme.bodySmall),
-                  ],
+                  children: g.topOnly
+                      ? [
+                          Text('${(g.topTier.fractionLeft * 100).round()}%',
+                              style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                          Text('top prizes left', style: textTheme.bodySmall),
+                        ]
+                      : [
+                          Text('${(g.currentReturn * 100).round()}%',
+                              style: textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w800, color: trend)),
+                          Text('was ${(g.originalReturn * 100).round()}%',
+                              style: textTheme.bodySmall),
+                        ],
                 ),
               ]),
               const SizedBox(height: 8),
@@ -325,11 +388,18 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
             Text('Game ${g.number} · \$${g.price} ticket'
                 '${g.priceEstimated ? ' (price estimated)' : ''}'),
             const SizedBox(height: 12),
-            _stat('Return now (estimate)', '${(g.currentReturn * 100).toStringAsFixed(1)}%'),
-            _stat('Return at launch', '${(g.originalReturn * 100).toStringAsFixed(1)}%'),
-            _stat('Tickets sold (estimate)', '${(g.soldFraction * 100).round()}%'),
-            _stat('Tickets printed (approx.)', _count(g.totalTickets)),
-            _stat('Odds of any prize at launch', '1 in ${g.originalAnyPrizeOdds.toStringAsFixed(2)}'),
+            if (g.topOnly)
+              Text('Only the top prize is published for this state, so returns and '
+                  'tickets sold can\'t be estimated.',
+                  style: textTheme.bodySmall)
+            else ...[
+              _stat('Return now (estimate)', '${(g.currentReturn * 100).toStringAsFixed(1)}%'),
+              _stat('Return at launch', '${(g.originalReturn * 100).toStringAsFixed(1)}%'),
+              _stat('Tickets sold (estimate)', '${(g.soldFraction * 100).round()}%'),
+              _stat('Tickets printed (approx.)', _count(g.totalTickets)),
+              _stat('Odds of any prize at launch',
+                  '1 in ${g.originalAnyPrizeOdds.toStringAsFixed(2)}'),
+            ],
             const SizedBox(height: 12),
             Text('Prizes', style: textTheme.titleMedium),
             const SizedBox(height: 4),
@@ -347,7 +417,7 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
                   Expanded(flex: 3, child: Text(_money(t.value))),
                   Expanded(
                       flex: 3,
-                      child: Text(_count(t.odds), textAlign: TextAlign.right)),
+                      child: Text(t.odds > 0 ? _count(t.odds) : '—', textAlign: TextAlign.right)),
                   Expanded(
                       flex: 3,
                       child: Text('${_count(t.remaining.toDouble())} / ${_count(t.total.toDouble())}',
@@ -362,6 +432,7 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
                 ]),
               ),
             const SizedBox(height: 12),
+            if (!g.topOnly)
             Text(
               'A tier with a higher "% left" than the tickets-left share '
               '(${((1 - g.soldFraction) * 100).round()}%) is richer than average right now.',

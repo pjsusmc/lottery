@@ -12,12 +12,20 @@
 // Output:
 //   powerball.csv, megamillions.csv, millionaireforlife.csv  – NC draw results, unchanged
 //   scratch_nc.json  – NC scratch-offs, same format as the app's cache
+//   scratch_sc.json, scratch_ga.json, scratch_fl.json, scratch_ms.json,
+//   scratch_tx.json  – other states (see tool/collectors.dart). Florida needs
+//                      the output of tool/florida/florida.mjs, given in the
+//                      FL_RAW environment variable; without it the last
+//                      published Florida copy is kept.
 //   status.json      – when it ran and which files are fresh or kept from before
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:nc_lottery_picker/scratchers.dart';
+import 'package:nc_lottery_picker/states.dart';
+
+import 'collectors.dart';
 
 const _userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -57,6 +65,50 @@ Future<String> _ncScratchJson() async {
     'claimsThrough': parseClaimsThrough(prizes)?.toIso8601String(),
     'games': games.map((g) => g.toJson()).toList(),
   });
+}
+
+/// Drops games whose numbers don't add up (a parsing slip or a typo on the
+/// state's site), then writes the state's file.
+String _stateJson(String code, StateResult r) {
+  final kept = <ScratchGame>[];
+  for (final g in r.games) {
+    final sane = g.tiers.isNotEmpty &&
+        (g.topOnly ||
+            (g.originalReturn.isFinite && g.originalReturn >= 0.4 && g.originalReturn <= 1.0));
+    if (sane) {
+      kept.add(g);
+    } else {
+      stdout.writeln('  dropped $code #${g.number} ${g.name} '
+          '(launch return ${(g.originalReturn * 100).toStringAsFixed(0)}%)');
+    }
+  }
+  if (kept.length < 5) throw Exception('only ${kept.length} usable games');
+  return const JsonEncoder.withIndent(' ').convert({
+    'state': code,
+    'generated': DateTime.now().toUtc().toIso8601String(),
+    'claimsThrough': r.dataDate?.toIso8601String(),
+    'games': kept.map((g) => g.toJson()).toList(),
+  });
+}
+
+Future<StateResult> _collect(String code) {
+  switch (code) {
+    case 'SC':
+      return collectSC(_get);
+    case 'GA':
+      return collectGA(_get);
+    case 'MS':
+      return collectMS(_get);
+    case 'TX':
+      return collectTX(_get);
+    case 'FL':
+      final raw = Platform.environment['FL_RAW'];
+      if (raw == null || !File(raw).existsSync()) {
+        throw Exception('no Florida data (run tool/florida/florida.mjs and set FL_RAW)');
+      }
+      return Future.value(parseFl(File(raw).readAsStringSync()));
+  }
+  throw Exception('no collector for $code');
 }
 
 Future<void> main(List<String> args) async {
@@ -99,6 +151,10 @@ Future<void> main(List<String> args) async {
     await produce(entry.key, () => _get(entry.value), (b) => b.contains('"Date"'));
   }
   await produce('scratch_nc.json', _ncScratchJson, (b) => b.contains('"games"'));
+  for (final st in scratchStates.where((s) => s.code != 'NC')) {
+    await produce(st.dataFile, () async => _stateJson(st.code, await _collect(st.code)),
+        (b) => b.contains('"games"'));
+  }
 
   File('${out.path}/status.json').writeAsStringSync(const JsonEncoder.withIndent(' ').convert({
     'generated': DateTime.now().toUtc().toIso8601String(),

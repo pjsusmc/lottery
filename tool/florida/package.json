@@ -1,0 +1,9 @@
+{
+  "name": "florida-scratch-offs",
+  "private": true,
+  "type": "module",
+  "description": "Reads Florida Lottery scratch-off prize tables for the web app's data job.",
+  "dependencies": {
+    "playwright": "1.49.1"
+  }
+}

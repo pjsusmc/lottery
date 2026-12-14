@@ -1,0 +1,140 @@
+// Parsers for SC, GA, FL, MS and TX scratch-off data, tested on snippets in
+// the same format as each state lottery's real pages (December 2026).
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nc_lottery_picker/scratchers.dart';
+
+import '../tool/collectors.dart';
+
+void main() {
+  test('Texas: CSV + game page', () {
+    const csv = '"Scratch-Off Prizes as of 12/12/2026"\r\n'
+        '"Game Number","Game Name","Game Close Date","Ticket Price","Prize Level","Total Prizes in Level","Prizes Claimed"\r\n'
+        '2744,"\$1,000,000 Ca\$h!",,20,"1000000","4",2\r\n'
+        '2744,"\$1,000,000 Ca\$h!",,20,"5000","41",21\r\n'
+        '2744,"\$1,000,000 Ca\$h!",,20,"20","586038",330606\r\n'
+        '2744,"\$1,000,000 Ca\$h!",,20,"TOTAL","586083",330629\r\n'
+        '2512,"Premier Winnings",,100,"10000000","4",\r\n';
+    final (games, asOf) = parseTxCsv(csv);
+    expect(asOf, DateTime(2026, 12, 12));
+    expect(games.keys, containsAll([2744, 2512]));
+    final g = games[2744]!;
+    expect(g.name, r'$1,000,000 Ca$h!');
+    expect(g.price, 20);
+    expect(g.levels, [
+      [1000000, 4, 2],
+      [5000, 41, 21],
+      [20, 586038, 330606],
+    ]);
+    expect(games[2512]!.levels.single, [10000000, 4, 0]); // blank claimed = 0
+
+    final links = parseTxLinks(
+        '<td><a href="details.html_252698648.html">2744</a></td><td><a href="/x">Other</a></td>');
+    expect(links[2744],
+        'https://www.texaslottery.com/export/sites/lottery/Games/Scratch_Offs/details.html_252698648.html');
+
+    final (tickets, overall) = parseTxDetails('<p>There are approximately 6,105,050* tickets in '
+        r'$1,000,000 Ca$h!.</p><p>Overall odds of winning any prize in $1,000,000 Ca$h! are 1 in 3.62**</p>');
+    expect(tickets, 6105050);
+    expect(overall, 3.62);
+
+    final game = txGame(g, tickets, overall, links[2744]!)!;
+    expect(game.tiers.first.value, 1000000);
+    expect(game.tiers.first.remaining, 2);
+    expect(game.tiers.last.odds, closeTo(6105050 / 586038, 0.01));
+  });
+
+  test('South Carolina: summary + game page', () {
+    // Same markup as the real page: the number is in its own <span>.
+    const summary = '<p>Updated: 12/13/2026 11:00:03 AM</p><table>'
+        '<tr><th>Game Name</th><th>Ticket Price</th></tr>'
+        '<tr class="available" onMouseOver="this.style.backgroundColor=\'#eeeeee\';"> '
+        '<td class="PrizesRemainingGameNameColumn"> <a href="/Games/InstantGame?gameId=1688">'
+        '<span name="l1"> THE PRICE IS RIGHT&trade;</span>&nbsp;(#<span name="l2">1688</span>)</a> </td>'
+        '<td data-th="Ticket Price">\$5 </td><td>08/04/2026</td></tr>'
+        '<tr class="not-available"> <td> <a href="/Games/InstantGame?gameId=1676"><span>Cash Lines</span>'
+        '&nbsp;(#<span>1676</span>)</a> <span><br>No longer available to purchase.</span> </td>'
+        '<td data-th="Ticket Price">\$3 </td></tr></table>';
+    final (prices, closed, date) = parseScSummary(summary);
+    expect(prices[1688], 5);
+    expect(closed, {1676});
+    expect(date, DateTime(2026, 12, 13));
+    expect(parseScGameIds('<a href="/Games/InstantGame?gameId=1688">x</a>'), {1688});
+
+    const page = '<title>Scratch-Off - THE PRICE IS RIGHT&trade; (Game #1688) - South Carolina Education Lottery</title>'
+        '<p> <strong>Overall Odds:</strong> 1 in 3.50<br /> </p><table>'
+        '<tr><th>Prize Amount By Prize Level</th><th>Estimated Number of Unclaimed Prizes</th>'
+        '<th>Estimated Value of Unclaimed Prizes</th><th>Number of Prizes at Start of Game</th>'
+        '<th>Value of Prizes at Start of Game</th></tr>'
+        '<tr><td>\$200,000 </td><td>2</td><td>\$400,000</td><td>4</td><td>\$800,000</td></tr>'
+        '<tr><td>\$10 </td><td>164,384</td><td>\$1,643,840</td><td>278,987</td><td>\$2,789,870</td></tr>'
+        '</table>';
+    final g = parseScGame(page, 1688, 5)!;
+    expect(g.name, 'THE PRICE IS RIGHT™');
+    expect(g.overallOdds, 3.5);
+    expect(g.tiers.length, 2);
+    expect(g.topTier.value, 200000);
+    expect(g.topTier.remaining, 2);
+    expect(g.topTier.total, 4);
+    expect(g.totalTickets, closeTo(3.5 * (4 + 278987), 1));
+  });
+
+  test('Mississippi: game page', () {
+    const page = '<h1 class="title">Millionaire Maker</h1>'
+        '<table><tr><td>Ticket Price</td><td>\$30</td></tr><tr><td>Overall Odds</td><td>1:3.84</td></tr>'
+        '<tr><td>Game Number</td><td>232</td></tr></table>'
+        '<figure><table><thead><tr><th><strong>Prize Value</strong></th><th><strong>Odds 1 in*</strong></th>'
+        '<th><strong>Original Prize Count</strong></th><th><strong>Remaining Prize Count</strong></th></tr>'
+        '<tr\nclass=second-chance-prize-row><th\nclass=c>\$500</th><th>—</th><th>2nd Chance Prize</th><th>1</th></tr></thead>'
+        '<tbody><tr><td>\$1,000,000</td><td>553,320.02</td><td>10</td><td>7</td></tr>'
+        '<tr><td>\$50</td><td>6.67</td><td>829,980</td><td>536,033</td></tr></tbody></table></figure>';
+    expect(parseMsLinks('<a href="https://www.mslottery.com/instantgames/millionaire-maker/">x</a>'),
+        ['https://www.mslottery.com/instantgames/millionaire-maker/']);
+    // Minified markup with unquoted attributes, as on the live site.
+    expect(
+        parseMsLinks('<a\nclass=card href=https://www.mslottery.com/instantgames/neon-9s/>'
+            '<a href=https://www.mslottery.com/instantgames/neon-9s/#x>'),
+        ['https://www.mslottery.com/instantgames/neon-9s/']);
+    final g = parseMsGame(page, 'https://www.mslottery.com/instantgames/millionaire-maker/')!;
+    expect(g.number, 232);
+    expect(g.name, 'Millionaire Maker');
+    expect(g.price, 30);
+    expect(g.overallOdds, 3.84);
+    expect(g.tiers.length, 2); // the 2nd-chance row is not a prize level
+    expect(g.topTier.remaining, 7);
+    expect(g.tiers.last.odds, 6.67);
+  });
+
+  test('Georgia: top prizes only', () {
+    const page = '<p>Data as of Sunday, December 6, 2026</p><script>var d=['
+        '{"gameId":"1876","gameName":" \$1,500,000 MAX","ticketPrice":"\$10","topPrize":"\$1,500,000","claimed":"2","total":"3","status":["true"]},'
+        '{"gameId":"1875","gameName":"\$400,000 Fortune","ticketPrice":"\$5","topPrize":"\$400,000","claimed":"3","total":"3","status":["true"]}];</script>';
+    final r = parseGa(page);
+    expect(r.dataDate, DateTime(2026, 12, 6));
+    expect(r.games.length, 2);
+    final g = r.games.first;
+    expect(g.topOnly, isTrue);
+    expect(g.name, r'$1,500,000 MAX');
+    expect(g.price, 10);
+    expect(g.topLeft, 1);
+    expect(g.topTotal, 3);
+    expect(r.games[1].hasTopPrize, isFalse);
+    // Survives the JSON cache round trip.
+    final back = ScratchGame.fromJson(g.toJson());
+    expect(back.topOnly, isTrue);
+    expect(back.url, 'https://www.galottery.com/en-us/games/scratchers/1876.html');
+  });
+
+  test('Florida: headless-browser rows', () {
+    const raw = '{"games":[{"id":"1633","name":"\$1,000,000 Cash Stacks","price":5,"overall":3.95,'
+        '"rows":[["\$1,000,000","1-in-3547020","1 of 4"],["\$10","1-in-10","249,571 of 1,418,684"],'
+        '["\$5","1-in-10","272,471 of 1,418,808"]]}]}';
+    final g = parseFl(raw).games.single;
+    expect(g.number, 1633);
+    expect(g.price, 5);
+    expect(g.tiers.length, 3);
+    expect(g.topTier.total, 4);
+    expect(g.topTier.remaining, 1);
+    expect(g.tiers.last.odds, 10);
+    expect(g.link, 'https://floridalottery.com/games/scratch-offs/view?id=1633');
+  });
+}

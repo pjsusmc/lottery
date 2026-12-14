@@ -42,8 +42,24 @@ jobs:
       - name: Build web app
         run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Read Florida prize tables
+        # Florida's pages build their prize tables with JavaScript, so they are
+        # read in a headless browser. If this fails, the last Florida copy is kept.
+        continue-on-error: true
+        working-directory: tool/florida
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          node florida.mjs "$RUNNER_TEMP/florida.json"
+
       - name: Collect lottery data
         # Falls back to the last published copy if a site can't be reached.
+        env:
+          FL_RAW: ${{ runner.temp }}/florida.json
         run: >
           dart run tool/fetch_data.dart build/web/data
           "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data"

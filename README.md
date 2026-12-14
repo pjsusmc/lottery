@@ -79,6 +79,24 @@ tiers, original odds, prizes left) and ticket prices from nclottery.com/scratch-
 - Filter by price; games with no top prize left are hidden by default.
 - Tap a game for every prize tier with odds, prizes left and % left.
 
+## Scratch-offs in other states
+
+The Scratch-offs tab has a state picker: NC, SC, GA, FL, MS, TX. The daily
+GitHub job collects every state (`tool/collectors.dart`) and publishes
+`data/scratch_<state>.json`; the phone, Windows and web apps all read those
+files (NC on phone/Windows still reads nclottery.com directly).
+
+| State | Source | Notes |
+|---|---|---|
+| SC | sceducationlottery.com game pages | tickets = overall odds x prizes |
+| GA | galottery.com top-prizes page | top prizes only, no return estimate |
+| FL | floridalottery.com game pages | tables are built by JavaScript, read with a headless browser (`tool/florida/florida.mjs`) |
+| MS | mslottery.com game pages | odds per prize level |
+| TX | texaslottery.com CSV + game pages | ticket counts published |
+
+Games whose launch payout comes out below 40% or above 100% are dropped as
+parsing errors (the job log lists them).
+
 ## Web version (iPhone and any browser)
 
 Published at https://pjsusmc.github.io/lottery/ by the GitHub workflow
@@ -104,5 +122,7 @@ Published at https://pjsusmc.github.io/lottery/ by the GitHub workflow
 - `lib/generator.dart` – pick generation
 - `lib/repository.dart` – download + on-phone cache (refreshes every 3 h) and saved picks
 - `lib/scratchers.dart` – scratch-off parsing and estimates
-- `tool/fetch_data.dart` – data collector for the web version
+- `tool/fetch_data.dart` – data collector for the web version and other states
+- `tool/collectors.dart` – SC, GA, FL, MS, TX parsers
+- `lib/states.dart` – list of states
 - `lib/screens/` – UI

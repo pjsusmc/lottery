@@ -8,6 +8,7 @@ import 'draw.dart';
 import 'games.dart';
 import 'generator.dart';
 import 'scratchers.dart';
+import 'states.dart';
 
 class GameData {
   final List<Draw> draws; // newest first, full history from the file
@@ -105,20 +106,38 @@ class LotteryRepository {
   }
 
   // ---- Scratch-offs ----
+  //
+  // NC on phone/Windows: read nclottery.com directly (freshest).
+  // Every other state, and everything on the web version: read the files the
+  // daily GitHub job publishes (tool/fetch_data.dart), because those states
+  // need many pages (or a headless browser, for Florida) to collect.
 
   static const _prizesUrl = 'https://nclottery.com/scratch-off-prizes-remaining';
   static const _listUrl = 'https://nclottery.com/scratch-off';
-  ScratchData? _scratchMemory;
+  final _scratchMemory = <String, ScratchData>{};
 
-  Future<ScratchData> loadScratchers({bool force = false}) async {
-    final mem = _scratchMemory;
+  /// Last state picked on the Scratch-offs tab.
+  Future<ScratchState> savedScratchState() async {
+    final prefs = await SharedPreferences.getInstance();
+    return scratchStateByCode(prefs.getString('scratch_state'));
+  }
+
+  Future<void> saveScratchState(ScratchState st) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('scratch_state', st.code);
+  }
+
+  Future<ScratchData> loadScratchers(ScratchState st, {bool force = false}) async {
+    final mem = _scratchMemory[st.code];
     if (!force && mem != null && DateTime.now().difference(mem.fetchedAt) < _maxAge) {
       return mem;
     }
+    // NC keeps the original key names so its saved data carries over.
+    String key(String name) => st.code == 'NC' ? name : '${name}_${st.code}';
     final prefs = await SharedPreferences.getInstance();
-    final cachedJson = prefs.getString('scratch_json');
-    final cachedAt = DateTime.tryParse(prefs.getString('scratch_at') ?? '');
-    final cachedThrough = DateTime.tryParse(prefs.getString('scratch_through') ?? '');
+    final cachedJson = prefs.getString(key('scratch_json'));
+    final cachedAt = DateTime.tryParse(prefs.getString(key('scratch_at')) ?? '');
+    final cachedThrough = DateTime.tryParse(prefs.getString(key('scratch_through')) ?? '');
 
     List<ScratchGame>? fromCache() {
       if (cachedJson == null) return null;
@@ -136,29 +155,31 @@ class LotteryRepository {
         cached != null &&
         cachedAt != null &&
         DateTime.now().difference(cachedAt) < _maxAge) {
-      return _scratchMemory =
+      return _scratchMemory[st.code] =
           ScratchData(cached, cachedAt, claimsThrough: cachedThrough, fromCache: true);
     }
 
     try {
-      final (games, through) = kIsWeb ? await _scratchFromWebData() : await _scratchFromSite();
+      final (games, through) = (st.code == 'NC' && !kIsWeb)
+          ? await _scratchFromSite()
+          : await _scratchFromPublished(st);
       if (games.isEmpty) {
-        throw const FormatException('No scratch-off games found on the page.');
+        throw const FormatException('No scratch-off games found.');
       }
       final now = DateTime.now();
       await prefs.setString(
-          'scratch_json', jsonEncode(games.map((g) => g.toJson()).toList()));
-      await prefs.setString('scratch_at', now.toIso8601String());
+          key('scratch_json'), jsonEncode(games.map((g) => g.toJson()).toList()));
+      await prefs.setString(key('scratch_at'), now.toIso8601String());
       if (through != null) {
-        await prefs.setString('scratch_through', through.toIso8601String());
+        await prefs.setString(key('scratch_through'), through.toIso8601String());
       }
-      return _scratchMemory = ScratchData(games, now, claimsThrough: through);
+      return _scratchMemory[st.code] = ScratchData(games, now, claimsThrough: through);
     } catch (e) {
       if (cached != null && cachedAt != null) {
-        return _scratchMemory = ScratchData(cached, cachedAt,
+        return _scratchMemory[st.code] = ScratchData(cached, cachedAt,
             claimsThrough: cachedThrough,
             fromCache: true,
-            warning: 'Could not reach nclottery.com — showing saved data. ($e)');
+            warning: 'Could not get new ${st.name} data — showing saved data. ($e)');
       }
       rethrow;
     }
@@ -172,9 +193,12 @@ class LotteryRepository {
     );
   }
 
-  /// Web version: the daily job's summary file (same format as the cache).
-  Future<(List<ScratchGame>, DateTime?)> _scratchFromWebData() async {
-    final j = jsonDecode(await _get(_webData('scratch_nc.json'))) as Map<String, dynamic>;
+  /// The daily job's file for [st] (same game format as the cache).
+  Future<(List<ScratchGame>, DateTime?)> _scratchFromPublished(ScratchState st) async {
+    final url = kIsWeb
+        ? _webData(st.dataFile)
+        : '$publishedDataUrl/${st.dataFile}?t=${DateTime.now().millisecondsSinceEpoch ~/ 300000}';
+    final j = jsonDecode(await _get(url)) as Map<String, dynamic>;
     return (
       (j['games'] as List).map((e) => ScratchGame.fromJson(e as Map<String, dynamic>)).toList(),
       DateTime.tryParse(j['claimsThrough'] as String? ?? ''),
