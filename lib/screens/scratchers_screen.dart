@@ -156,7 +156,9 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
             const Center(child: CircularProgressIndicator())
           else
             Column(children: [
-              Text('Could not load ${_state.name} scratch-off data.\n$_error',
+              Text(
+                  'Could not load ${_state.name} scratch-off data.\n'
+                  '${_error is FormatException ? (_error as FormatException).message : _error}',
                   textAlign: TextAlign.center),
               const SizedBox(height: 12),
               FilledButton(onPressed: () => _load(force: true), child: const Text('Try again')),

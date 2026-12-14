@@ -198,7 +198,19 @@ class LotteryRepository {
     final url = kIsWeb
         ? _webData(st.dataFile)
         : '$publishedDataUrl/${st.dataFile}?t=${DateTime.now().millisecondsSinceEpoch ~/ 300000}';
-    final j = jsonDecode(await _get(url)) as Map<String, dynamic>;
+    final String body;
+    try {
+      body = await _get(url);
+    } on http.ClientException {
+      throw FormatException('${st.name} data isn\'t available yet. It is collected by the '
+          'daily update; try again later.');
+    }
+    // A missing file can come back as a web page instead of an error.
+    if (!body.trimLeft().startsWith('{')) {
+      throw FormatException('${st.name} data isn\'t available yet. It is collected by the '
+          'daily update; try again later.');
+    }
+    final j = jsonDecode(body) as Map<String, dynamic>;
     return (
       (j['games'] as List).map((e) => ScratchGame.fromJson(e as Map<String, dynamic>)).toList(),
       DateTime.tryParse(j['claimsThrough'] as String? ?? ''),
