@@ -128,7 +128,8 @@ String _decode(String s) => s
 
 /// The date NC's prize counts run through ("...not yet claimed through 11/17/2026").
 DateTime? parseClaimsThrough(String html) {
-  final m = RegExp(r'claimed\s+through\s+(\d{1,2})/(\d{1,2})/(\d{4})').firstMatch(html);
+  // NC wraps the date in bold: "claimed through <b>12/12/2026</b>".
+  final m = RegExp(r'claimed\s+through\s*(?:<[^>]*>\s*)*(\d{1,2})/(\d{1,2})/(\d{4})').firstMatch(html);
   if (m == null) return null;
   return DateTime(int.parse(m[3]!), int.parse(m[1]!), int.parse(m[2]!));
 }

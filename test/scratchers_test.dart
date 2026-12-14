@@ -70,6 +70,10 @@ void main() {
         parseClaimsThrough('Remaining prizes are updated daily and shows prizes not yet '
             'claimed through 11/17/2026. A status of'),
         DateTime(2026, 11, 17));
+    // The real page puts the date in bold tags.
+    expect(
+        parseClaimsThrough('shows prizes not yet claimed through <b>12/12/2026</b>. A status'),
+        DateTime(2026, 12, 12));
     expect(parseClaimsThrough('nothing here'), isNull);
   });
 }
