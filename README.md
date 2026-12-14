@@ -79,6 +79,22 @@ tiers, original odds, prizes left) and ticket prices from nclottery.com/scratch-
 - Filter by price; games with no top prize left are hidden by default.
 - Tap a game for every prize tier with odds, prizes left and % left.
 
+## Web version (iPhone and any browser)
+
+Published at https://pjsusmc.github.io/lottery/ by the GitHub workflow
+`.github/workflows/web.yml`, which runs on every push and three times a day.
+
+- Browsers can't read nclottery.com directly, so the workflow runs
+  `tool/fetch_data.dart`, which downloads the NC draw files and scratch-off data
+  and publishes them in the site's `data/` folder. The web app reads those.
+- If a download fails, the last published copy is kept (`data/status.json`
+  shows which files are fresh).
+- iPhone: open the link in Safari, tap Share -> Add to Home Screen.
+- Test locally: `dart run tool/fetch_data.dart web/data`, then
+  `flutter run -d chrome` (web/data is not committed).
+- Note: GitHub pauses scheduled workflows after 60 days with no commits;
+  re-enable from the Actions tab if that happens.
+
 ## Code
 
 - `lib/games.dart` – game rules, CSV columns, lookback advice
@@ -88,4 +104,5 @@ tiers, original odds, prizes left) and ticket prices from nclottery.com/scratch-
 - `lib/generator.dart` – pick generation
 - `lib/repository.dart` – download + on-phone cache (refreshes every 3 h) and saved picks
 - `lib/scratchers.dart` – scratch-off parsing and estimates
+- `tool/fetch_data.dart` – data collector for the web version
 - `lib/screens/` – UI

@@ -1,0 +1,35 @@
+{
+    "name": "NC Lottery Picker",
+    "short_name": "NC Lottery",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#1E2A78",
+    "theme_color": "#1E2A78",
+    "description": "Pick Powerball, Mega Millions and Millionaire for Life numbers and rank scratch-offs using NC Lottery results.",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

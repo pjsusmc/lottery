@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -71,14 +72,31 @@ class LotteryRepository {
     }
   }
 
-  Future<String> _download(GameConfig g) => _get(g.url);
+  // The web version can't read nclottery.com directly (browsers block
+  // cross-site reads), so it reads copies that a daily GitHub job saves next
+  // to the web app, in its data/ folder. See tool/fetch_data.dart.
+  Future<String> _download(GameConfig g) => _get(kIsWeb ? _webData('${g.id}.csv') : g.url);
+
+  /// URL of a data file next to the web app. The changing "t" value makes
+  /// sure the browser asks for a fresh copy at least every 5 minutes.
+  static String _webData(String name) => Uri.base
+      .resolve('data/$name')
+      .replace(queryParameters: {'t': '${DateTime.now().millisecondsSinceEpoch ~/ 300000}'})
+      .toString();
 
   Future<String> _get(String url) async {
-    final res = await http.get(Uri.parse(url), headers: {
-      'User-Agent':
-          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36',
-      'Accept': 'text/csv,text/html,application/vnd.ms-excel,*/*',
-    }).timeout(const Duration(seconds: 30));
+    final res = await http
+        .get(
+          Uri.parse(url),
+          headers: kIsWeb
+              ? null // browsers set their own headers
+              : {
+                  'User-Agent':
+                      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36',
+                  'Accept': 'text/csv,text/html,application/vnd.ms-excel,*/*',
+                },
+        )
+        .timeout(const Duration(seconds: 30));
     if (res.statusCode != 200) {
       throw http.ClientException('HTTP ${res.statusCode} from $url');
     }
@@ -123,13 +141,11 @@ class LotteryRepository {
     }
 
     try {
-      final results = await Future.wait([_get(_prizesUrl), _get(_listUrl)]);
-      final games = parseScratchGames(results[0], parsePrices(results[1]));
+      final (games, through) = kIsWeb ? await _scratchFromWebData() : await _scratchFromSite();
       if (games.isEmpty) {
         throw const FormatException('No scratch-off games found on the page.');
       }
       final now = DateTime.now();
-      final through = parseClaimsThrough(results[0]);
       await prefs.setString(
           'scratch_json', jsonEncode(games.map((g) => g.toJson()).toList()));
       await prefs.setString('scratch_at', now.toIso8601String());
@@ -146,6 +162,23 @@ class LotteryRepository {
       }
       rethrow;
     }
+  }
+
+  Future<(List<ScratchGame>, DateTime?)> _scratchFromSite() async {
+    final results = await Future.wait([_get(_prizesUrl), _get(_listUrl)]);
+    return (
+      parseScratchGames(results[0], parsePrices(results[1])),
+      parseClaimsThrough(results[0]),
+    );
+  }
+
+  /// Web version: the daily job's summary file (same format as the cache).
+  Future<(List<ScratchGame>, DateTime?)> _scratchFromWebData() async {
+    final j = jsonDecode(await _get(_webData('scratch_nc.json'))) as Map<String, dynamic>;
+    return (
+      (j['games'] as List).map((e) => ScratchGame.fromJson(e as Map<String, dynamic>)).toList(),
+      DateTime.tryParse(j['claimsThrough'] as String? ?? ''),
+    );
   }
 
   // ---- Saved picks ----

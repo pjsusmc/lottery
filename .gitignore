@@ -8,3 +8,6 @@ build/
 android/.gradle/
 android/local.properties
 ios/Pods/
+
+# Local copy of lottery data for testing the web version
+web/data/
