@@ -161,9 +161,14 @@ Future<void> main(List<String> args) async {
     'files': status,
   }));
 
-  final missing = status.entries.where((e) => e.value == 'missing').map((e) => e.key);
-  if (missing.isNotEmpty) {
-    stderr.writeln('No data at all for: ${missing.join(', ')}');
+  // Only the NC files are required. Another state with no data at all just
+  // shows "not available yet" in the app; it must not stop the others from
+  // being published.
+  final missing = status.entries.where((e) => e.value == 'missing').map((e) => e.key).toList();
+  if (missing.isNotEmpty) stdout.writeln('No data yet for: ${missing.join(', ')}');
+  final required = [..._drawFiles.keys, 'scratch_nc.json'];
+  if (missing.any(required.contains)) {
+    stderr.writeln('Required NC data missing.');
     exit(1);
   }
 }

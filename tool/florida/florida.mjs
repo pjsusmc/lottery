@@ -23,47 +23,66 @@ const list = (await (await fetch(LIST, { headers: { 'User-Agent': UA } })).json(
 console.log(`Florida lists ${list.length} games`);
 
 const browser = await chromium.launch();
-const context = await browser.newContext({ userAgent: UA });
-// Skip images, fonts and trackers: only the page's own scripts and data matter.
-await context.route('**/*', (route) => {
-  const type = route.request().resourceType();
-  const url = route.request().url();
-  if (['image', 'media', 'font'].includes(type) ||
-      !/floridalottery\.com|azure-api\.net/.test(url)) return route.abort();
-  return route.continue();
-});
+const context = await browser.newContext({ userAgent: UA, locale: 'en-US' });
+// Skip pictures and fonts; everything else loads as in a normal browser.
+await context.route('**/*', (route) =>
+  ['image', 'media', 'font'].includes(route.request().resourceType()) ? route.abort() : route.continue());
 
 const queue = [...list];
 const games = [];
 const failed = [];
+const started = Date.now();
+const BUDGET_MS = 12 * 60 * 1000; // never spend more than 12 minutes
+let diagnosed = false;
 
 async function worker() {
   const page = await context.newPage();
+  // Remember what Florida's data service answered, to explain failures.
+  const apiAnswers = [];
+  page.on('response', (r) => {
+    if (/azure-api\.net|scratch/i.test(r.url())) apiAnswers.push(`${r.status()} ${r.url().slice(0, 110)}`);
+  });
   while (queue.length) {
+    if (Date.now() - started > BUDGET_MS) {
+      console.log('Time budget used up; stopping.');
+      queue.length = 0;
+      break;
+    }
+    // If the first dozen games all fail, the rest will too: stop early.
+    if (games.length === 0 && failed.length >= 12) {
+      console.log('No Florida table could be read; stopping early.');
+      queue.length = 0;
+      break;
+    }
     const g = queue.shift();
-    let ok = false;
-    for (let attempt = 1; attempt <= 2 && !ok; attempt++) {
-      try {
-        await page.goto(`https://floridalottery.com/games/scratch-offs/view?id=${g.id}`,
-          { waitUntil: 'domcontentloaded', timeout: 60000 });
-        await page.waitForFunction(() => /1-in-[\d,]+/.test(document.body.innerText), null,
-          { timeout: 30000 });
-        const data = await page.evaluate(() => {
-          const rows = [...document.querySelectorAll('table tr')]
-            .map((r) => [...r.querySelectorAll('td')].map((c) => c.innerText.trim()))
-            .filter((c) => c.length >= 3 && c[0].startsWith('$') && /1-in-/.test(c[1]));
-          const m = document.body.innerText.match(/OVERALL ODDS\s*1\s*:\s*([\d.]+)/i);
-          return { rows, overall: m ? Number(m[1]) : null };
-        });
-        if (data.rows.length) {
-          games.push({ id: g.id, name: g.name, price: g.price, overall: data.overall, rows: data.rows });
-          ok = true;
-        }
-      } catch (e) {
-        if (attempt === 2) console.log(`FAILED ${g.id} ${g.name}: ${e.message.split('\n')[0]}`);
+    apiAnswers.length = 0;
+    try {
+      await page.goto(`https://floridalottery.com/games/scratch-offs/view?id=${g.id}`,
+        { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForFunction(() => /1-in-[\d,]+/.test(document.body.innerText), null,
+        { timeout: 20000 });
+      const data = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('table tr')]
+          .map((r) => [...r.querySelectorAll('td')].map((c) => c.innerText.trim()))
+          .filter((c) => c.length >= 3 && c[0].startsWith('$') && /1-in-/.test(c[1]));
+        const m = document.body.innerText.match(/OVERALL ODDS\s*1\s*:\s*([\d.]+)/i);
+        return { rows, overall: m ? Number(m[1]) : null };
+      });
+      if (!data.rows.length) throw new Error('table found but no prize rows');
+      games.push({ id: g.id, name: g.name, price: g.price, overall: data.overall, rows: data.rows });
+    } catch (e) {
+      failed.push(g.id);
+      console.log(`FAILED ${g.id} ${g.name}: ${e.message.split('\n')[0]}`);
+      if (!diagnosed) {
+        diagnosed = true;
+        const text = await page.evaluate(() => document.body?.innerText ?? '').catch(() => '');
+        console.log('--- diagnosis for the first failure ---');
+        console.log(`page title: ${await page.title().catch(() => '?')}`);
+        console.log(`data service answers: ${apiAnswers.join(' | ') || 'none'}`);
+        console.log(`page text: ${text.replace(/\s+/g, ' ').slice(0, 400)}`);
+        console.log('---------------------------------------');
       }
     }
-    if (!ok) failed.push(g.id);
   }
   await page.close();
 }
