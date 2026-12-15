@@ -1,4 +1,4 @@
-# NC Lottery Picker
+# Lottery Picker
 
 Flutter app that downloads Powerball, Mega Millions and Millionaire for Life
 results from nclottery.com, shows the patterns in them, and generates picks.

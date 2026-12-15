@@ -1,11 +1,11 @@
 {
-    "name": "NC Lottery Picker",
-    "short_name": "NC Lottery",
+    "name": "Lottery Picker",
+    "short_name": "Lottery",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#1E2A78",
     "theme_color": "#1E2A78",
-    "description": "Pick Powerball, Mega Millions and Millionaire for Life numbers and rank scratch-offs using NC Lottery results.",
+    "description": "Pick Powerball, Mega Millions and Millionaire for Life numbers and rank scratch-offs in NC, SC, GA, FL, MS and TX.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

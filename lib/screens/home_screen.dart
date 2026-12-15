@@ -37,7 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_tab == 0 ? 'NC Lottery Picker' : 'Scratch-offs')),
+      appBar: AppBar(title: Text(_tab == 0 ? 'Lottery Picker' : 'Scratch-offs')),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),

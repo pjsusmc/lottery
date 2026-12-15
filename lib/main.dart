@@ -12,7 +12,7 @@ class LotteryApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NC Lottery Picker',
+      title: 'Lottery Picker',
       debugShowCheckedModeBanner: false,
       // Let the mouse drag lists too, so pull-to-refresh works on Windows.
       scrollBehavior: const MaterialScrollBehavior().copyWith(

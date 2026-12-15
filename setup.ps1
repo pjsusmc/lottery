@@ -22,7 +22,7 @@ if (-not (Select-String -Path $manifest -Pattern "android.permission.INTERNET" -
 
 # App name shown under the icon on Android.
 $xml = Get-Content $manifest -Raw
-$xml = $xml -replace 'android:label="[^"]*"', 'android:label="NC Lottery Picker"'
+$xml = $xml -replace 'android:label="[^"]*"', 'android:label="Lottery Picker"'
 Set-Content -Path $manifest -Value $xml -NoNewline
 
 flutter pub get
