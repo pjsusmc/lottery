@@ -21,6 +21,8 @@
 //       from each game's official rules (PA Bulletin)
 //   OH  prize list (printed / left per level) read in a headless browser
 //       by tool/florida/ohio.mjs, like Florida
+//   KY  prizes left from the games page; printed counts from each game's
+//       rules PDF (text read with pdftotext)
 import 'dart:convert';
 
 import 'package:nc_lottery_picker/scratchers.dart';
@@ -871,4 +873,115 @@ StateResult parseOh(String rawJson, DateTime now) {
     ));
   }
   return StateResult(games, null);
+}
+
+// ---------------------------------------------------------------- Kentucky
+
+const _kyBase = 'https://www.kylottery.com';
+
+typedef KyListing = ({int number, String name, int price, double odds, String rules, Map<double, int> left});
+
+/// The "All Games" page: one panel per game with its name ("$100,000 Jackpot -
+/// 113"), "Value: $5", "Overall Odds: 1:3.67", a prizes-remaining table and a
+/// link to the game's rules PDF.
+List<KyListing> parseKyGames(String html) {
+  final out = <KyListing>[];
+  for (final block in html.split('<!-- Each game end -->')) {
+    final title = RegExp(r'class="panel-title"[^>]*>([\s\S]*?)</h4>').allMatches(block).lastOrNull;
+    final t = _text(block).replaceAll(RegExp(r'\s+'), ' ');
+    final number = int.tryParse(RegExp(r'Game #:\s*(\d+)').firstMatch(t)?[1] ?? '');
+    final price = int.tryParse(RegExp(r'Value:\s*\$(\d+)').firstMatch(t)?[1] ?? '') ?? 0;
+    final odds = RegExp(r'Overall Odds:\s*1\s*:\s*([\d.]+)').firstMatch(t);
+    final rules = RegExp(r'''href=['"]([^'"]*ScratchOffRules[^'"]*\.pdf)['"]''', caseSensitive: false)
+        .firstMatch(block)?[1];
+    if (number == null || price <= 0 || odds == null || rules == null) continue;
+    final left = <double, int>{};
+    for (final row in _rows(block)) {
+      final c = _cells(row);
+      if (c.length == 2 && c[0].startsWith(r'$')) left[parseMoney(c[0])] = parseMoney(c[1]).round();
+    }
+    if (left.isEmpty) continue;
+    var name = title == null ? 'Game $number' : _text(title[1]!).replaceAll(RegExp(r'\s+'), ' ').trim();
+    name = name.replaceFirst(RegExp('\\s*-\\s*$number\$'), '');
+    out.add((
+      number: number,
+      name: name,
+      price: price,
+      odds: double.parse(odds[1]!),
+      rules: rules.startsWith('http') ? rules : '$_kyBase$rules',
+      left: left,
+    ));
+  }
+  return out;
+}
+
+/// The "Prize Structure" table in a rules PDF (as text from pdftotext
+/// -layout): "$500   10,752   267.86" lines. Annuity lines give their cash
+/// value, either first ("$686,000  4  660,000.00" followed by "(or
+/// $1,000/WK/20YRS)", or "$1,000,000 (lump sum) ...") or as "(or $862,000 if
+/// cash option is chosen)" on the next line. Tickets = odds x winners (median
+/// over the levels), which always matches the table.
+({Map<double, int> printed, double tickets}) parseKyRules(String text) {
+  final lines = text.split('\n');
+  final printed = <double, int>{};
+  final estimates = <double>[];
+  final row = RegExp(r'^\s*\$([\d,]+(?:\.\d\d)?)(.*?)\s+([\d,]+)\s+([\d,]+\.\d+)\s*$');
+  for (var i = 0; i < lines.length; i++) {
+    final m = row.firstMatch(lines[i]);
+    if (m == null) continue;
+    var value = parseMoney(m[1]!);
+    final words = m[2]!.trim();
+    if (words.isNotEmpty && !RegExp(r'lump|cash', caseSensitive: false).hasMatch(words)) {
+      final next = i + 1 < lines.length ? lines[i + 1] : '';
+      final cash = RegExp(r'or \$([\d,]+)').firstMatch('${lines[i]} $next');
+      if (cash == null) continue;
+      value = parseMoney(cash[1]!);
+    }
+    final count = parseMoney(m[3]!).round();
+    final odds = parseMoney(m[4]!);
+    if (value <= 0 || count <= 0) continue;
+    printed[value] = (printed[value] ?? 0) + count;
+    estimates.add(odds * count);
+  }
+  estimates.sort();
+  return (printed: printed, tickets: estimates.isEmpty ? 0.0 : estimates[estimates.length ~/ 2]);
+}
+
+ScratchGame? kyGame(KyListing g, Map<double, int> printed, double tickets) {
+  if (printed.isEmpty || tickets <= 0) return null;
+  // A reordered game has more of every prize than the rules' first order.
+  var k = 1;
+  for (final e in g.left.entries) {
+    final p = printed[e.key];
+    if (p != null && p > 0 && (e.value / p).ceil() > k) k = (e.value / p).ceil();
+  }
+  final all = tickets * k;
+  return ScratchGame(
+    number: g.number,
+    name: g.name,
+    price: g.price,
+    priceEstimated: false,
+    overallOdds: g.odds,
+    link: '$_kyBase/apps/scratch_offs/available_games.html',
+    tiers: [
+      for (final e in printed.entries)
+        if (g.left.containsKey(e.key))
+          PrizeTier(e.key, all / (e.value * k), e.value * k, g.left[e.key]!.clamp(0, e.value * k).toInt()),
+    ],
+  );
+}
+
+/// [pdfText] downloads a PDF and returns its text (tool/fetch_data.dart uses
+/// pdftotext). Games whose rules are scanned images are skipped.
+Future<StateResult> collectKY(Getter get, Future<String> Function(String url) pdfText) async {
+  final list = parseKyGames(await get('$_kyBase/apps/scratch_offs/available_games.html'));
+  final games = await _pooled(list, 4, (g) async {
+    try {
+      final rules = parseKyRules(await pdfText(g.rules));
+      return kyGame(g, rules.printed, rules.tickets);
+    } catch (_) {
+      return null;
+    }
+  });
+  return StateResult(games.whereType<ScratchGame>().toList(), null);
 }

@@ -293,4 +293,40 @@ void main() {
     expect(g.tiers.last.remaining, 1683492);
     expect(g.totalTickets, closeTo(4.10 * 5184568, 1));
   });
+
+  test('Kentucky: games page + rules PDF text', () {
+    const page = '<h4 class="panel-title"><span></span>\$1,000,000 LUCK - 848</h4>'
+        '<span>Value:&nbsp;</span><b>\$20</b><span>Overall Odds:&nbsp;</span><b>1:3.57</b>'
+        '<span>Game #:&nbsp;</span><b>848</b><table>'
+        '<tr><td>\$862,000</td><td>1</td></tr><tr><td>\$20</td><td> 128,670</td></tr></table>'
+        "<a href='/export/kylmod/galleries/documents/KYLottery_ScratchOffRules/KY-848-RRs.pdf' >Download Rules</a>"
+        '<!-- Each game end -->'
+        '<h4 class="panel-title">No Rules - 1</h4><b>Value: \$1</b> Overall Odds: 1:4 Game #: 1'
+        '<!-- Each game end -->';
+    final list = parseKyGames(page);
+    expect(list.length, 1);
+    final g = list.single;
+    expect(g.name, r'$1,000,000 LUCK');
+    expect(g.price, 20);
+    expect(g.odds, 3.57);
+    expect(g.rules, 'https://www.kylottery.com/export/kylmod/galleries/documents/KYLottery_ScratchOffRules/KY-848-RRs.pdf');
+    expect(g.left, {862000.0: 1, 20.0: 128670});
+
+    const pdf = '     PRIZE                          WINNERS                    ODDS OF 1:\n'
+        '     \$20                             384,000                   7.50\n'
+        '     \$1,000                          984                       2,926.83\n'
+        '     \$50,000 a year for 20 years 3                             960,000.00\n'
+        '     (or \$862,000 if cash option is chosen)\n'
+        '     \$1,000,000 (lump sum)          2                             1,440,000.00\n'
+        '     TOTAL GAME ODDS                                           3.57\n';
+    final r = parseKyRules(pdf);
+    expect(r.printed, {20.0: 384000, 1000.0: 984, 862000.0: 3, 1000000.0: 2});
+    expect(r.tickets, closeTo(2880000, 1000));
+
+    final game = kyGame(g, r.printed, r.tickets)!;
+    expect(game.tiers.length, 2); // only levels the page lists
+    expect(game.tiers.first.value, 862000);
+    expect(game.tiers.first.remaining, 1);
+    expect(game.tiers.last.remaining, 128670);
+  });
 }

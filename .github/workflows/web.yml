@@ -62,6 +62,11 @@ jobs:
         working-directory: tool/florida
         run: node ohio.mjs "$RUNNER_TEMP/ohio.json"
 
+      - name: Install PDF reader
+        # Kentucky's prize tables are in PDF game rules.
+        continue-on-error: true
+        run: command -v pdftotext || (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils)
+
       - name: Collect lottery data
         # Falls back to the last published copy if a site can't be reached.
         env:

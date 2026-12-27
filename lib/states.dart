@@ -29,6 +29,7 @@ const scratchStates = [
   ScratchState('OK', 'Oklahoma', 'oklottery.com'),
   ScratchState('PA', 'Pennsylvania', 'palottery.pa.gov'),
   ScratchState('OH', 'Ohio', 'ohiolottery.com'),
+  ScratchState('KY', 'Kentucky', 'kylottery.com'),
 ];
 
 ScratchState scratchStateByCode(String? code) =>

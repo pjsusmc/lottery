@@ -14,7 +14,7 @@
 //   scratch_nc.json  – NC scratch-offs, same format as the app's cache
 //   scratch_sc.json, scratch_ga.json, scratch_fl.json, scratch_ms.json,
 //   scratch_tx.json, scratch_va.json, scratch_ny.json, scratch_ca.json, scratch_ok.json, scratch_pa.json,
-//   scratch_oh.json – other states (see tool/collectors.dart). Florida and Ohio
+//   scratch_oh.json, scratch_ky.json – other states (see tool/collectors.dart). Florida and Ohio
 //                      need the output of tool/florida/florida.mjs and ohio.mjs,
 //                      given in the FL_RAW and OH_RAW environment variables;
 //                      without them the last published copy is kept.
@@ -47,6 +47,36 @@ Future<String> _get(String url) async {
       }).timeout(const Duration(seconds: 60));
       if (res.statusCode == 200) return utf8.decode(res.bodyBytes, allowMalformed: true);
       last = 'HTTP ${res.statusCode}';
+    } catch (e) {
+      last = e;
+    }
+    await Future<void>.delayed(Duration(seconds: 5 * attempt));
+  }
+  throw Exception('$url failed: $last');
+}
+
+/// Downloads a PDF and returns its text, using pdftotext (poppler-utils; the
+/// GitHub job installs it). Used for Kentucky's game rules.
+Future<String> _pdfText(String url) async {
+  Object? last;
+  for (var attempt = 1; attempt <= 3; attempt++) {
+    try {
+      final res = await http.get(Uri.parse(url), headers: {'User-Agent': _userAgent})
+          .timeout(const Duration(seconds: 60));
+      if (res.statusCode == 200) {
+        final dir = await Directory.systemTemp.createTemp('pdf');
+        try {
+          final file = File('${dir.path}/rules.pdf')..writeAsBytesSync(res.bodyBytes);
+          final out = await Process.run('pdftotext', ['-layout', file.path, '-']);
+          if (out.exitCode != 0) throw Exception('pdftotext failed');
+          return out.stdout as String;
+        } finally {
+          dir.deleteSync(recursive: true);
+        }
+      }
+      last = 'HTTP ${res.statusCode}';
+    } on ProcessException {
+      rethrow; // pdftotext isn't installed: no point retrying
     } catch (e) {
       last = e;
     }
@@ -133,6 +163,8 @@ Future<StateResult> _collect(String code) {
       return collectOK(_get);
     case 'PA':
       return collectPA(_get);
+    case 'KY':
+      return collectKY(_get, _pdfText);
     case 'OH':
       final ohRaw = Platform.environment['OH_RAW'];
       if (ohRaw == null || !File(ohRaw).existsSync()) {
