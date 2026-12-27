@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../games.dart';
 import '../repository.dart';
+import '../support.dart';
 import '../widgets/balls.dart';
 import 'game_screen.dart';
 import 'scratchers_screen.dart';
@@ -83,6 +86,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+            if (kIsWeb && tipUrl.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Center(
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.local_cafe_outlined),
+                    label: const Text(tipLabel),
+                    onPressed: () => launchUrl(Uri.parse(tipUrl), webOnlyWindowName: '_blank'),
+                  ),
+                ),
+              ),
           ],
         ),
     );

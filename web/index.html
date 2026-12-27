@@ -32,6 +32,21 @@
 
   <title>Lottery Picker</title>
   <link rel="manifest" href="manifest.json">
+  <!--
+    Visitor counting with GoatCounter (free, no cookies, no personal data).
+    Put your GoatCounter code between the quotes, e.g. 'lotterypicker' for
+    https://lotterypicker.goatcounter.com. Leave it empty to turn counting off.
+  -->
+  <script>
+    var GOATCOUNTER_CODE = 'lotterypicker';
+    if (GOATCOUNTER_CODE) {
+      var gc = document.createElement('script');
+      gc.async = true;
+      gc.src = 'https://gc.zgo.at/count.js';
+      gc.setAttribute('data-goatcounter', 'https://' + GOATCOUNTER_CODE + '.goatcounter.com/count');
+      document.head.appendChild(gc);
+    }
+  </script>
 </head>
 <body style="background-color: #1E2A78;">
   <!--
