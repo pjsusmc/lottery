@@ -12,6 +12,11 @@
 //   GA  only top prizes are published (topOnly games)
 //   VA  game list from a form POST; game pages: at start / unclaimed per
 //       level, plus top-prize odds (which give the exact ticket count)
+//   NY  state open data (data.ny.gov) has paid / unpaid / total per level;
+//       the lottery's game list adds price and overall odds
+//   CA  one JSON file: every level with printed and cashed counts
+//   OK  game list embedded in the scratchers page; game pages have
+//       remaining / total per level and the total tickets in the game
 import 'dart:convert';
 
 import 'package:nc_lottery_picker/scratchers.dart';
@@ -31,7 +36,7 @@ String _text(String html) => decodeHtml(html.replaceAll(RegExp(r'<[^>]*>'), ' ')
 
 List<String> _cells(String rowHtml) => RegExp(r'<t[dh][^>]*>([\s\S]*?)</t[dh]>')
     .allMatches(rowHtml)
-    .map((m) => _text(m[1]!))
+    .map((m) => _text(m[1]!).trim())
     .toList();
 
 List<String> _rows(String html) =>
@@ -470,4 +475,198 @@ StateResult parseFl(String rawJson) {
     ));
   }
   return StateResult(games, null);
+}
+
+
+// ---------------------------------------------------------------- New York
+
+const _nyGames = 'https://nylottery.ny.gov/drupal-api/api/v2/scratch_off_data?_format=json';
+const _nyPrizes = r'https://data.ny.gov/resource/nzqa-7unk.json?$limit=50000';
+
+/// NY prize text to dollars. Annuities count at roughly their cash value, not
+/// face value: 12.5 years of payments for "$50,000/YR/20YRS" ($625K), and 15
+/// years for "/WEEK/LIFE". A free "Take 5FP" play is worth its $1 price.
+/// Unknown text gives 0 (level ignored).
+double nyPrizeValue(String text) {
+  final t = text.toUpperCase().replaceAll(' ', '');
+  final n = RegExp(r'\$([\d,]+(?:\.\d+)?)(K)?').firstMatch(t);
+  if (t.contains('TAKE5FP') || t.contains('FREEPLAY')) return 1;
+  if (n == null) return 0;
+  var v = parseMoney(n[1]!) * (n[2] == null ? 1 : 1000);
+  if (t.contains('/WEEK')) {
+    v *= 52 * 15;
+  } else if (t.contains('/YR')) {
+    v *= 12.5;
+  } else if (RegExp(r'[A-Z]').hasMatch(t.replaceAll('K', ''))) {
+    return 0; // some other prize described in words
+  }
+  return v;
+}
+
+StateResult parseNy(String gamesJson, String prizesJson) {
+  final levels = <String, List<Map<String, dynamic>>>{};
+  for (final r in jsonDecode(prizesJson) as List) {
+    final m = r as Map<String, dynamic>;
+    (levels['${m['game_number']}'.trim()] ??= []).add(m);
+  }
+  final games = <ScratchGame>[];
+  for (final g in (jsonDecode(gamesJson) as Map<String, dynamic>)['rows'] as List) {
+    final m = g as Map<String, dynamic>;
+    final number = int.tryParse('${m['game_number']}'.trim());
+    final price = parseMoney('${m['ticket_price'] ?? ''}').round();
+    final odds = RegExp(r'1\s*in\s*([\d,.]+)').firstMatch('${m['overall_odds'] ?? ''}');
+    final rows = levels['${m['game_number']}'.trim()];
+    if (number == null || price <= 0 || odds == null || rows == null) continue;
+    int n(Object? v) => int.tryParse('$v'.trim()) ?? 0;
+    final printed = rows.fold<int>(0, (a, r) => a + n(r['total']));
+    final tickets = parseMoney(odds[1]!) * printed;
+    if (tickets <= 0) continue;
+    final tiers = <PrizeTier>[
+      for (final r in rows)
+        if (nyPrizeValue('${r['prize_amount']}') > 0 && n(r['total']) > 0)
+          PrizeTier(nyPrizeValue('${r['prize_amount']}'), tickets / n(r['total']), n(r['total']),
+              n(r['unpaid']).clamp(0, n(r['total'])).toInt()),
+    ];
+    if (tiers.isEmpty) continue;
+    games.add(ScratchGame(
+      number: number,
+      name: decodeHtml('${m['title']}'.trim()),
+      price: price,
+      priceEstimated: false,
+      overallOdds: parseMoney(odds[1]!),
+      link: 'https://nylottery.ny.gov/scratch-off-game?game=$number',
+      tiers: tiers,
+    ));
+  }
+  return StateResult(games, null);
+}
+
+Future<StateResult> collectNY(Getter get) async => parseNy(await get(_nyGames), await get(_nyPrizes));
+
+// -------------------------------------------------------------- California
+
+const _caBase = 'https://www.calottery.com';
+
+StateResult parseCa(String json) {
+  final j = jsonDecode(json) as Map<String, dynamic>;
+  final games = <ScratchGame>[];
+  for (final g in j['games'] as List) {
+    final m = g as Map<String, dynamic>;
+    if ('${m['state']}' != 'Active') continue;
+    final price = (m['price'] as num?)?.round() ?? 0;
+    final number = (m['gameNumber'] as num?)?.toInt();
+    if (price <= 0 || number == null) continue;
+    final tiers = <PrizeTier>[];
+    for (final t in (m['prizeTiers'] as List? ?? const [])) {
+      final p = t as Map<String, dynamic>;
+      final value = (p['value'] as num?)?.toDouble() ?? 0;
+      final odds = (p['odds'] as num?)?.toDouble() ?? 0;
+      final total = (p['totalNumberOfPrizes'] as num?)?.toInt() ?? 0;
+      final cashed = (p['numberOfPrizesCashed'] as num?)?.toInt() ?? 0;
+      if (value <= 0 || odds <= 0 || total <= 0) continue;
+      tiers.add(PrizeTier(value, odds, total, (total - cashed).clamp(0, total).toInt()));
+    }
+    if (tiers.isEmpty) continue;
+    games.add(ScratchGame(
+      number: number,
+      name: decodeHtml('${m['name']}').replaceAll('®', '').trim(),
+      price: price,
+      priceEstimated: false,
+      overallOdds: double.tryParse('${m['winningOddsText']}'),
+      link: m['productPage'] == null ? null : '$_caBase${m['productPage']}',
+      tiers: tiers,
+    ));
+  }
+  // "lastUpdateDateTime": "/Date(1798367516000-0800)/"
+  final ms = RegExp(r'Date\((\d+)').firstMatch('${j['lastUpdateDateTime']}');
+  return StateResult(
+      games, ms == null ? null : DateTime.fromMillisecondsSinceEpoch(int.parse(ms[1]!)));
+}
+
+Future<StateResult> collectCA(Getter get) async => parseCa(await get('$_caBase/api/games/scratchers'));
+
+// ---------------------------------------------------------------- Oklahoma
+
+const _okBase = 'https://oklottery.com';
+
+/// The scratchers page carries every game (also ended ones) as escaped JSON.
+List<({int number, String slug, String name, int price})> parseOkList(String html, DateTime now) {
+  final s = html.replaceAll(r'\"', '"');
+  final out = <({int number, String slug, String name, int price})>[];
+  final seen = <int>{};
+  for (final seg in s.split('"gameId":').skip(1)) {
+    String? f(String key, [String value = r'"((?:[^"\\]|\\.)*)"']) =>
+        RegExp('"$key":$value').firstMatch(seg)?.group(1);
+    final number = int.tryParse(f('gameNumber') ?? '');
+    final slug = f('slug');
+    final price = int.tryParse(f('ticketPrice', r'(\d+)') ?? '') ?? 0;
+    final end = f('endDate', r'(null|"[^"]*")') ?? 'null';
+    if (number == null || slug == null || price <= 0 || !seen.add(number)) continue;
+    if (end != 'null') {
+      final d = DateTime.tryParse(end.replaceAll('"', ''));
+      if (d != null && d.isBefore(now)) continue; // sales ended
+    }
+    out.add((number: number, slug: slug, name: decodeHtml(f('title') ?? 'Game $number'), price: price));
+  }
+  return out;
+}
+
+/// A game page: "Prize | Remaining Prizes | Total Prizes" table, a
+/// "Prize | Approx. Odds 1 in:" table, "TOTAL TICKETS IN GAME 876,420" and
+/// "OVERALL ODDS 1 in 2.89".
+///
+/// The ticket count comes from the odds table (odds x prizes, median over the
+/// levels) because it always matches the prize table; the published "total
+/// tickets" is sometimes a different print run (14K Gold: 2x).
+ScratchGame? parseOkGame(String html, int number, String name, int price, String link) {
+  final t = _text(html).replaceAll(RegExp(r'\s+'), ' ');
+  final published = parseMoney(RegExp(r'TOTAL TICKETS IN GAME\s*([\d,]+)').firstMatch(t)?[1] ?? '0');
+  final overall = RegExp(r'OVERALL ODDS\s*1 in ([\d.,]+)').firstMatch(t);
+  final counts = <double, List<int>>{}; // value -> [left, total]
+  final odds = <double, double>{};
+  for (final row in _rows(html)) {
+    final c = _cells(row);
+    if (c.isEmpty || !c[0].startsWith(r'$')) continue;
+    final value = parseMoney(c[0]);
+    if (value <= 0) continue;
+    if (c.length == 3) {
+      final total = parseMoney(c[2]).round();
+      if (total > 0) counts.putIfAbsent(value, () => [parseMoney(c[1]).round(), total]);
+    } else if (c.length == 2) {
+      final o = parseMoney(c[1]);
+      if (o > 0) odds.putIfAbsent(value, () => o);
+    }
+  }
+  if (counts.isEmpty) return null;
+  final estimates = [
+    for (final e in counts.entries)
+      if (odds[e.key] != null) odds[e.key]! * e.value[1],
+  ]..sort();
+  final tickets = estimates.isNotEmpty ? estimates[estimates.length ~/ 2] : published;
+  if (tickets <= 0) return null;
+  return ScratchGame(
+    number: number,
+    name: name,
+    price: price,
+    priceEstimated: false,
+    overallOdds: overall == null ? null : parseMoney(overall[1]!),
+    link: link,
+    tiers: [
+      for (final e in counts.entries)
+        PrizeTier(e.key, tickets / e.value[1], e.value[1], e.value[0].clamp(0, e.value[1]).toInt()),
+    ],
+  );
+}
+
+Future<StateResult> collectOK(Getter get) async {
+  final list = parseOkList(await get('$_okBase/games/scratchers'), DateTime.now());
+  final games = await _pooled(list, 6, (g) async {
+    final link = '$_okBase/games/scratchers/${g.slug}';
+    try {
+      return parseOkGame(await get(link), g.number, g.name, g.price, link);
+    } catch (_) {
+      return null;
+    }
+  });
+  return StateResult(games.whereType<ScratchGame>().toList(), null);
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../location.dart';
 import '../repository.dart';
 import '../scratchers.dart';
 import '../states.dart';
@@ -38,11 +39,37 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    LotteryRepository.instance.savedScratchState().then((st) {
-      if (!mounted) return;
-      setState(() => _state = st);
-      _load();
-    });
+    // Start on North Carolina, then switch to the state you're in if
+    // location is allowed and that state is supported.
+    _load();
+    _useLocation(quiet: true);
+  }
+
+  bool _locating = false;
+
+  /// Switches to the state the device is in. [quiet] skips the "location
+  /// unavailable" message (used on startup).
+  Future<void> _useLocation({bool quiet = false}) async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    final here = await StateLocator.instance.currentState();
+    if (!mounted) return;
+    setState(() => _locating = false);
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String m) => messenger.showSnackBar(SnackBar(content: Text(m)));
+    if (here == null) {
+      if (!quiet) say('Location is off or not allowed, so the app can\'t tell your state.');
+      return;
+    }
+    final supported = scratchStates.where((s) => s.code == here.code).firstOrNull;
+    if (supported == null) {
+      say('You\'re in ${here.name}, which isn\'t available yet. Showing ${_state.name}.');
+    } else if (supported != _state) {
+      _pickState(supported);
+      say('Showing ${supported.name}, where you are now.');
+    } else if (!quiet) {
+      say('You\'re in ${here.name}.');
+    }
   }
 
   void _pickState(ScratchState st) {
@@ -54,7 +81,6 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
       _loading = true;
       _price = null;
     });
-    LotteryRepository.instance.saveScratchState(st);
     _load();
   }
 
@@ -130,17 +156,43 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
     return games;
   }
 
-  Widget _statePicker() => Wrap(
-        spacing: 6,
-        runSpacing: 6,
+  /// NC first (the default), then the rest by name.
+  static final _pickerStates = [
+    scratchStates.first,
+    ...(scratchStates.skip(1).toList()..sort((a, b) => a.name.compareTo(b.name))),
+  ];
+
+  Widget _statePicker() => Row(
         children: [
-          for (final st in scratchStates)
-            ChoiceChip(
-              label: Text(st.code),
-              tooltip: st.name,
-              selected: st == _state,
-              onSelected: (_) => _pickState(st),
+          _locating
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                )
+              : IconButton(
+                  tooltip: 'Use my location',
+                  icon: const Icon(Icons.my_location),
+                  onPressed: () => _useLocation(),
+                ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: DropdownButton<ScratchState>(
+              value: _state,
+              isExpanded: true,
+              menuMaxHeight: 420,
+              items: [
+                for (final st in _pickerStates)
+                  DropdownMenuItem(
+                    value: st,
+                    child: Text(st.fullData ? st.name : '${st.name} (top prizes only)',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (st) {
+                if (st != null) _pickState(st);
+              },
             ),
+          ),
         ],
       );
 

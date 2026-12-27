@@ -1,4 +1,4 @@
-// Parsers for SC, GA, FL, MS and TX scratch-off data, tested on snippets in
+// Parsers for SC, GA, FL, MS, TX, VA, NY, CA and OK scratch-off data, tested on snippets in
 // the same format as each state lottery's real pages (December 2026).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nc_lottery_picker/scratchers.dart';
@@ -161,5 +161,74 @@ void main() {
     expect(g.tiers.last.odds, closeTo(734400 * 5 / 36720, 0.01));
     expect(g.overallOdds, 3);
     expect(g.url, 'https://www.valottery.com/scratchers/2309');
+  });
+
+  test('New York: open data levels + game list', () {
+    const games = '{"rows":[{"game_number":"1512","title":"X SERIES: 200X     ",'
+        '"ticket_price":"30.00","overall_odds":"1 in 3.62"},'
+        '{"game_number":"9999","title":"NO PRIZE DATA","ticket_price":"5.00","overall_odds":"1 in 4"}]}';
+    const prizes = '[{"game_number":"1512","prize_amount":"\$10000000","total":"5","unpaid":"1"},'
+        '{"game_number":"1512","prize_amount":"\$50","total":"3779138","unpaid":"146791"},'
+        '{"game_number":"1512","prize_amount":"\$100","total":"755840","unpaid":"24420"}]';
+    final r = parseNy(games, prizes);
+    expect(r.games.length, 1); // 9999 has no prize levels
+    final g = r.games.single;
+    expect(g.name, 'X SERIES: 200X');
+    expect(g.price, 30);
+    expect(g.overallOdds, 3.62);
+    expect(g.link, 'https://nylottery.ny.gov/scratch-off-game?game=1512');
+    expect(g.tiers.first.value, 10000000);
+    expect(g.tiers.first.remaining, 1);
+    // tickets = 3.62 x 4,534,983 prizes
+    expect(g.totalTickets, closeTo(3.62 * 4534983, 1));
+
+    expect(nyPrizeValue(r'$1,000'), 1000);
+    expect(nyPrizeValue(r'$50,000/YR/20YRS'), 625000);
+    expect(nyPrizeValue(r'$1,000/WEEK/LIFE'), 780000);
+    expect(nyPrizeValue('Take 5FP'), 1);
+    expect(nyPrizeValue('Jackpot'), 0);
+  });
+
+  test('California: one JSON file', () {
+    const json = '{"lastUpdateDateTime":"/Date(1798367516000-0800)/","games":['
+        '{"gameNumber":1749,"name":"\$1 Million California Cash","price":40,"state":"Active",'
+        '"winningOddsText":"2.71","productPage":"/scratchers/\$40/1-million-california-cash-1749",'
+        '"prizeTiers":[{"odds":600000,"value":1000000,"type":"Cash Prize","totalNumberOfPrizes":40,"numberOfPrizesCashed":11},'
+        '{"odds":10,"value":40,"type":"Free Ticket","totalNumberOfPrizes":2400000,"numberOfPrizesCashed":600000}]},'
+        '{"gameNumber":1555,"name":"Old","price":1,"state":"GamesEnded","prizeTiers":[]}]}';
+    final r = parseCa(json);
+    expect(r.dataDate, DateTime.fromMillisecondsSinceEpoch(1798367516000));
+    final g = r.games.single; // ended game skipped
+    expect(g.number, 1749);
+    expect(g.price, 40);
+    expect(g.link, r'https://www.calottery.com/scratchers/$40/1-million-california-cash-1749');
+    expect(g.tiers.first.remaining, 29);
+    expect(g.tiers.last.value, 40); // free ticket = its price
+    expect(g.overallOdds, 2.71);
+  });
+
+  test('Oklahoma: embedded game list + game page', () {
+    const list = r'..."scratchOffs":[{\"ribbonColor\":null,\"gameId\":150,\"gameNumber\":\"875\",'
+        r'\"topPrize\":100000,\"slug\":\"875-molten-money\",\"title\":\"Molten Money\",'
+        r'\"ticketPrice\":10,\"endDate\":null},{\"gameId\":90,\"gameNumber\":\"700\",'
+        r'\"slug\":\"700-old\",\"title\":\"Old\",\"ticketPrice\":5,'
+        r'\"endDate\":\"2026-01-30T05:59:00.000-06:00\"}]';
+    final games = parseOkList(list, DateTime(2026, 12, 27));
+    expect(games.length, 1); // sales ended for 700
+    expect(games.single.slug, '875-molten-money');
+    expect(games.single.price, 10);
+
+    const page = '<p>TOTAL TICKETS IN GAME</p><p>1,752,840</p><p>OVERALL ODDS</p><p>1 in 2.89</p>'
+        '<table><tr><th>Prize</th><th>Remaining Prizes</th><th>Total Prizes</th></tr>'
+        '<tr><td>\$10</td><td>143,612</td><td>146,089</td></tr>'
+        '<tr><td>\$100,000</td><td>3</td><td>3</td></tr></table>'
+        '<table><tr><th>Prize</th><th>Approx. Odds 1 in:</th></tr>'
+        '<tr><td>\$10</td><td>6</td></tr><tr><td>\$100,000</td><td>292,140</td></tr></table>';
+    final g = parseOkGame(page, 875, 'Molten Money', 10, 'https://oklottery.com/games/scratchers/875-molten-money')!;
+    // From the odds table (876,420 / 876,534), not the doubled published total.
+    expect(g.totalTickets, closeTo(876534, 1));
+    expect(g.tiers.first.value, 100000);
+    expect(g.tiers.last.remaining, 143612);
+    expect(g.overallOdds, 2.89);
   });
 }

@@ -13,7 +13,7 @@
 //   powerball.csv, megamillions.csv, millionaireforlife.csv  – NC draw results, unchanged
 //   scratch_nc.json  – NC scratch-offs, same format as the app's cache
 //   scratch_sc.json, scratch_ga.json, scratch_fl.json, scratch_ms.json,
-//   scratch_tx.json, scratch_va.json  – other states (see tool/collectors.dart). Florida needs
+//   scratch_tx.json, scratch_va.json, scratch_ny.json, scratch_ca.json, scratch_ok.json – other states (see tool/collectors.dart). Florida needs
 //                      the output of tool/florida/florida.mjs, given in the
 //                      FL_RAW environment variable; without it the last
 //                      published Florida copy is kept.
@@ -124,6 +124,12 @@ Future<StateResult> _collect(String code) {
       return collectVA(_get, _post);
     case 'TX':
       return collectTX(_get);
+    case 'NY':
+      return collectNY(_get);
+    case 'CA':
+      return collectCA(_get);
+    case 'OK':
+      return collectOK(_get);
     case 'FL':
       final raw = Platform.environment['FL_RAW'];
       if (raw == null || !File(raw).existsSync()) {

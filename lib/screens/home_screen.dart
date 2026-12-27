@@ -19,6 +19,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _futures = <String, Future<GameData>>{};
   int _tab = 0;
+  // The Scratch-offs tab is built the first time it's opened, so its
+  // location request doesn't pop up when the app starts.
+  bool _scratchOpened = false;
 
   @override
   void initState() {
@@ -43,7 +46,10 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(title: Text(_tab == 0 ? 'Lottery Picker' : 'Scratch-offs')),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) => setState(() {
+          _tab = i;
+          if (i == 1) _scratchOpened = true;
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.casino_outlined), selectedIcon: Icon(Icons.casino), label: 'Draw games'),
           NavigationDestination(icon: Icon(Icons.confirmation_number_outlined), selectedIcon: Icon(Icons.confirmation_number), label: 'Scratch-offs'),
@@ -53,7 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
         index: _tab,
         children: [
           _drawGames(context),
-          const ScratchersView(),
+          _scratchOpened ? const ScratchersView() : const SizedBox.shrink(),
         ],
       ),
     );

@@ -97,6 +97,14 @@ files (NC on phone/Windows still reads nclottery.com directly).
 Games whose launch payout comes out below 40% or above 100% are dropped as
 parsing errors (the job log lists them).
 
+## Default state and location
+
+The Scratch-offs tab opens on North Carolina. If location is allowed, it
+switches to the state you're in (when that state is supported); the 📍 button
+checks again. Location is approximate and is looked up on the device against
+`assets/us_states.json` (US Census state borders, public domain, simplified);
+it is never sent anywhere.
+
 ## Web version (iPhone and any browser)
 
 Published at https://pjsusmc.github.io/lottery/ by the GitHub workflow
