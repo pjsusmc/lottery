@@ -10,11 +10,14 @@
 //   FL  game pages render their table with JavaScript, so tool/florida.mjs
 //       reads them in a headless browser and this file converts the result
 //   GA  only top prizes are published (topOnly games)
+//   VA  game list from a form POST; game pages: at start / unclaimed per
+//       level, plus top-prize odds (which give the exact ticket count)
 import 'dart:convert';
 
 import 'package:nc_lottery_picker/scratchers.dart';
 
 typedef Getter = Future<String> Function(String url);
+typedef Poster = Future<String> Function(String url, String formBody);
 
 class StateResult {
   final List<ScratchGame> games;
@@ -358,6 +361,80 @@ StateResult parseGa(String html) {
 }
 
 Future<StateResult> collectGA(Getter get) async => parseGa(await get(_gaPage));
+
+// ---------------------------------------------------------------- Virginia
+
+const _vaBase = 'https://www.valottery.com';
+
+/// The game list, as the site's own search page asks for it (all games at once).
+List<({int id, String name, int price})> parseVaList(String json) {
+  final j = jsonDecode(json) as Map<String, dynamic>;
+  final out = <({int id, String name, int price})>[];
+  for (final g in j['data'] as List) {
+    final m = g as Map<String, dynamic>;
+    final id = (m['GameID'] as num?)?.toInt();
+    final price = parseMoney('${m['TicketPrice'] ?? ''}').round();
+    if (id == null || price <= 0) continue; // free promotional games have no price
+    out.add((id: id, name: decodeHtml('${m['Title'] ?? 'Game $id'}'), price: price));
+  }
+  return out;
+}
+
+/// A game page: "Prize Amount | Winning Tickets At Start | Winning Tickets
+/// Unclaimed" rows, plus "Odds of Winning Top Prize: 1 in 734,400".
+ScratchGame? parseVaGame(String html, int id, String name, int price) {
+  final t = _text(html);
+  double? odds(String label) {
+    final m = RegExp('$label:\\s*1 in ([\\d,.]+)').firstMatch(t);
+    return m == null ? null : parseMoney(m[1]!);
+  }
+
+  final levels = <List<num>>[]; // value, at start, unclaimed
+  for (final row in _rows(html)) {
+    final c = _cells(row);
+    if (c.length < 3 || !c[0].startsWith(r'$')) continue;
+    // "$1,000,000*" marks an annuity prize; keep the number.
+    final value = double.tryParse(c[0].replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+    final total = parseMoney(c[1]).round();
+    final left = parseMoney(c[2]).round();
+    if (value > 0 && total > 0) levels.add([value, total, left]);
+  }
+  if (levels.isEmpty) return null;
+  levels.sort((a, b) => b[0].compareTo(a[0]));
+  final topOdds = odds('Odds of Winning Top Prize');
+  final overall = odds('Odds of Winning Overall');
+  final printed = levels.fold<num>(0, (a, l) => a + l[1]);
+  // Top-prize odds x top prizes is exact; the overall odds are rounded.
+  final tickets = topOdds != null
+      ? topOdds * levels.first[1]
+      : (overall == null ? 0.0 : overall * printed);
+  if (tickets <= 0) return null;
+  return ScratchGame(
+    number: id,
+    name: name,
+    price: price,
+    priceEstimated: false,
+    overallOdds: overall,
+    link: '$_vaBase/scratchers/$id',
+    tiers: [
+      for (final l in levels)
+        PrizeTier(l[0].toDouble(), tickets / l[1], l[1].toInt(), l[2].toInt().clamp(0, l[1].toInt()).toInt()),
+    ],
+  );
+}
+
+Future<StateResult> collectVA(Getter get, Poster post) async {
+  final list = parseVaList(await post('$_vaBase/api/v1/scratchers',
+      'page=0&totalPages=1&pageSize=500&filters%5Bcategories%5D%5B%5D=all'));
+  final games = await _pooled(list, 6, (g) async {
+    try {
+      return parseVaGame(await get('$_vaBase/scratchers/${g.id}'), g.id, g.name, g.price);
+    } catch (_) {
+      return null;
+    }
+  });
+  return StateResult(games.whereType<ScratchGame>().toList(), null);
+}
 
 // ----------------------------------------------------------------- Florida
 

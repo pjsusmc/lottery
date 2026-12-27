@@ -137,4 +137,29 @@ void main() {
     expect(g.tiers.last.odds, 10);
     expect(g.link, 'https://floridalottery.com/games/scratch-offs/view?id=1633');
   });
+
+  test('Virginia: game list + game page', () {
+    const list = '{"currentPage":0,"totalPages":1,"data":['
+        '{"Title":"\$1,000,000 GOLD RUSH                              ","GameID":2309,"TicketPrice":"\$50","TopPrize":"\$1M*"},'
+        '{"Title":"A Win For Education","GameID":2286,"TicketPrice":"\$","TopPrize":"\$0"}],"errors":null}';
+    final games = parseVaList(list);
+    expect(games.length, 1); // the free promotional game is skipped
+    expect(games.single.id, 2309);
+    expect(games.single.name, r'$1,000,000 GOLD RUSH');
+    expect(games.single.price, 50);
+
+    const page = '<p>Odds of Winning Overall: 1 in 3</p><p>Odds of Winning Top Prize: 1 in 734,400</p>'
+        '<table><tr><th>Prize Amount</th><th>Winning Tickets At Start</th><th>Winning Tickets Unclaimed</th></tr>'
+        '<tr><td>\$1,000,000*</td><td>5</td><td>1</td></tr>'
+        '<tr><td>\$50,000</td><td>10</td><td>2</td></tr>'
+        '<tr><td>\$100</td><td>36,720</td><td>12,001</td></tr></table>';
+    final g = parseVaGame(page, 2309, r'$1,000,000 GOLD RUSH', 50)!;
+    expect(g.tiers.length, 3);
+    expect(g.topTier.value, 1000000); // the annuity star is ignored
+    expect(g.topLeft, 1);
+    expect(g.totalTickets, closeTo(734400 * 5, 1));
+    expect(g.tiers.last.odds, closeTo(734400 * 5 / 36720, 0.01));
+    expect(g.overallOdds, 3);
+    expect(g.url, 'https://www.valottery.com/scratchers/2309');
+  });
 }

@@ -13,7 +13,7 @@
 //   powerball.csv, megamillions.csv, millionaireforlife.csv  – NC draw results, unchanged
 //   scratch_nc.json  – NC scratch-offs, same format as the app's cache
 //   scratch_sc.json, scratch_ga.json, scratch_fl.json, scratch_ms.json,
-//   scratch_tx.json  – other states (see tool/collectors.dart). Florida needs
+//   scratch_tx.json, scratch_va.json  – other states (see tool/collectors.dart). Florida needs
 //                      the output of tool/florida/florida.mjs, given in the
 //                      FL_RAW environment variable; without it the last
 //                      published Florida copy is kept.
@@ -43,6 +43,27 @@ Future<String> _get(String url) async {
       final res = await http.get(Uri.parse(url), headers: {
         'User-Agent': _userAgent,
         'Accept': 'text/csv,text/html,application/json,*/*',
+      }).timeout(const Duration(seconds: 60));
+      if (res.statusCode == 200) return utf8.decode(res.bodyBytes, allowMalformed: true);
+      last = 'HTTP ${res.statusCode}';
+    } catch (e) {
+      last = e;
+    }
+    await Future<void>.delayed(Duration(seconds: 5 * attempt));
+  }
+  throw Exception('$url failed: $last');
+}
+
+/// A form POST, for sites whose game list is only served that way (VA).
+Future<String> _post(String url, String formBody) async {
+  Object? last;
+  for (var attempt = 1; attempt <= 3; attempt++) {
+    try {
+      final res = await http.post(Uri.parse(url), body: formBody, headers: {
+        'User-Agent': _userAgent,
+        'Accept': 'application/json, text/javascript, */*; q=0.01',
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
       }).timeout(const Duration(seconds: 60));
       if (res.statusCode == 200) return utf8.decode(res.bodyBytes, allowMalformed: true);
       last = 'HTTP ${res.statusCode}';
@@ -99,6 +120,8 @@ Future<StateResult> _collect(String code) {
       return collectGA(_get);
     case 'MS':
       return collectMS(_get);
+    case 'VA':
+      return collectVA(_get, _post);
     case 'TX':
       return collectTX(_get);
     case 'FL':
