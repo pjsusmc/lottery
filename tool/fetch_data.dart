@@ -13,10 +13,11 @@
 //   powerball.csv, megamillions.csv, millionaireforlife.csv  – NC draw results, unchanged
 //   scratch_nc.json  – NC scratch-offs, same format as the app's cache
 //   scratch_sc.json, scratch_ga.json, scratch_fl.json, scratch_ms.json,
-//   scratch_tx.json, scratch_va.json, scratch_ny.json, scratch_ca.json, scratch_ok.json – other states (see tool/collectors.dart). Florida needs
-//                      the output of tool/florida/florida.mjs, given in the
-//                      FL_RAW environment variable; without it the last
-//                      published Florida copy is kept.
+//   scratch_tx.json, scratch_va.json, scratch_ny.json, scratch_ca.json, scratch_ok.json, scratch_pa.json,
+//   scratch_oh.json – other states (see tool/collectors.dart). Florida and Ohio
+//                      need the output of tool/florida/florida.mjs and ohio.mjs,
+//                      given in the FL_RAW and OH_RAW environment variables;
+//                      without them the last published copy is kept.
 //   status.json      – when it ran and which files are fresh or kept from before
 import 'dart:convert';
 import 'dart:io';
@@ -130,6 +131,14 @@ Future<StateResult> _collect(String code) {
       return collectCA(_get);
     case 'OK':
       return collectOK(_get);
+    case 'PA':
+      return collectPA(_get);
+    case 'OH':
+      final ohRaw = Platform.environment['OH_RAW'];
+      if (ohRaw == null || !File(ohRaw).existsSync()) {
+        throw Exception('no Ohio data (run tool/florida/ohio.mjs and set OH_RAW)');
+      }
+      return Future.value(parseOh(File(ohRaw).readAsStringSync(), DateTime.now()));
     case 'FL':
       final raw = Platform.environment['FL_RAW'];
       if (raw == null || !File(raw).existsSync()) {

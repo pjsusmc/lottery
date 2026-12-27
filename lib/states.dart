@@ -27,6 +27,8 @@ const scratchStates = [
   ScratchState('NY', 'New York', 'nylottery.ny.gov'),
   ScratchState('CA', 'California', 'calottery.com'),
   ScratchState('OK', 'Oklahoma', 'oklottery.com'),
+  ScratchState('PA', 'Pennsylvania', 'palottery.pa.gov'),
+  ScratchState('OH', 'Ohio', 'ohiolottery.com'),
 ];
 
 ScratchState scratchStateByCode(String? code) =>

@@ -17,6 +17,10 @@
 //   CA  one JSON file: every level with printed and cashed counts
 //   OK  game list embedded in the scratchers page; game pages have
 //       remaining / total per level and the total tickets in the game
+//   PA  game list and top-six "prizes left" from the site; printed counts
+//       from each game's official rules (PA Bulletin)
+//   OH  prize list (printed / left per level) read in a headless browser
+//       by tool/florida/ohio.mjs, like Florida
 import 'dart:convert';
 
 import 'package:nc_lottery_picker/scratchers.dart';
@@ -669,4 +673,202 @@ Future<StateResult> collectOK(Getter get) async {
     }
   });
   return StateResult(games.whereType<ScratchGame>().toList(), null);
+}
+
+// ------------------------------------------------------------ Pennsylvania
+
+const _paBase = 'https://www.palottery.pa.gov';
+
+/// One page of the game list (the site serves at most 50 per page).
+({int total, List<({int number, String slug, String name, int price, double? odds})> games})
+    parsePaList(String json) {
+  final j = jsonDecode(json) as Map<String, dynamic>;
+  final out = <({int number, String slug, String name, int price, double? odds})>[];
+  for (final g in j['items'] as List) {
+    final m = g as Map<String, dynamic>;
+    final number = int.tryParse('${m['gameNumber']}');
+    final price = parseMoney('${m['ticketPrice'] ?? ''}').round();
+    if (number == null || price <= 0 || m['isSalesEnded'] == true || m['isiLottery'] == true) continue;
+    final odds = RegExp(r'1\s*:\s*([\d.,]+)').firstMatch('${m['odds'] ?? ''}');
+    out.add((
+      number: number,
+      slug: '${m['slug']}',
+      name: decodeHtml('${m['gameName']}').trim(),
+      price: price,
+      odds: odds == null ? null : parseMoney(odds[1]!),
+    ));
+  }
+  return (total: (j['totalItems'] as num?)?.toInt() ?? out.length, games: out);
+}
+
+/// The game's own data: prizes left for its top levels, and the address of
+/// its official rules (amended rules first, when there are any).
+({Map<double, int> left, String? rules}) parsePaGame(String json) {
+  final m = jsonDecode(json) as Map<String, dynamic>;
+  final left = <double, int>{};
+  for (final p in (m['prizes'] as List? ?? const [])) {
+    final q = p as Map<String, dynamic>;
+    final v = parseMoney('${q['desc']}');
+    if (v > 0) left[v] = (left[v] ?? 0) + parseMoney('${q['remaining']}').round();
+  }
+  final rules = '${m['amendedRulesUrl'] ?? ''}'.isNotEmpty ? m['amendedRulesUrl'] : m['rulesUrl'];
+  return (left: left, rules: rules == null ? null : '$rules');
+}
+
+/// The rules' prize table ("Win: | Approximate Odds Are 1 In: | Approximate
+/// No. Of Winners Per 3,600,000 Tickets:"), added up per prize amount.
+({Map<double, int> printed, int lifePrizes, double tickets}) parsePaRules(String html) {
+  final printed = <double, int>{};
+  var lifePrizes = 0; // "$500/WEEK/ LIFE" style prizes (no dollar amount)
+  for (final row in _rows(html)) {
+    final c = _cells(row);
+    if (c.length < 3) continue;
+    final win = c[c.length - 3], count = c[c.length - 1];
+    if (!RegExp(r'^[\d,]+$').hasMatch(count)) continue;
+    if (RegExp(r'LIFE', caseSensitive: false).hasMatch(win)) {
+      lifePrizes += parseMoney(count).round();
+      continue;
+    }
+    if (!RegExp(r'^\$[\d,]+(\.\d\d)?$').hasMatch(win)) continue;
+    final v = parseMoney(win);
+    printed[v] = (printed[v] ?? 0) + parseMoney(count).round();
+  }
+  final t = _text(html).replaceAll(RegExp(r'\s+'), ' ');
+  final tickets = parseMoney(RegExp(r'Per ([\d,]+) Tickets', caseSensitive: false).firstMatch(t)?[1] ?? '0');
+  return (printed: printed, lifePrizes: lifePrizes, tickets: tickets);
+}
+
+/// Pennsylvania reports prizes left only for each game's top six levels.
+/// Printed counts come from the game's official rules in the PA Bulletin.
+/// Tickets sold are estimated from those levels (the ones with 1,000+ prizes
+/// when there are any), and the lower levels are assumed to have been
+/// claimed at that same rate.
+ScratchGame? paGame(({int number, String slug, String name, int price, double? odds}) g,
+    Map<double, int> left, Map<double, int> printedRows, int lifePrizes, double tickets) {
+  if (printedRows.isEmpty || tickets <= 0 || left.isEmpty) return null;
+  final printed = {...printedRows};
+  // "For life" prizes: the site lists them at the lottery's stated value
+  // (e.g. $14,500,000 for $1,000,000 a year for life), the rules only by name.
+  if (lifePrizes > 0) {
+    final missing = [for (final v in left.keys) if (!printed.containsKey(v)) v]..sort();
+    if (missing.isNotEmpty) printed[missing.last] = lifePrizes;
+  }
+  // The rules give counts "per X tickets"; a game printed in a bigger run has
+  // more of each prize. More prizes left than printed shows the multiple.
+  var k = 1;
+  for (final e in left.entries) {
+    final p = printed[e.key];
+    if (p != null && p > 0) k = k < (e.value / p).ceil() ? (e.value / p).ceil() : k;
+  }
+  final known = [for (final v in left.keys) if ((printed[v] ?? 0) > 0) v];
+  if (known.isEmpty) return null;
+  var ref = known.where((v) => printed[v]! * k >= 1000).toList();
+  if (ref.isEmpty) ref = known;
+  final refTotal = ref.fold<int>(0, (a, v) => a + printed[v]! * k);
+  final refLeft = ref.fold<int>(0, (a, v) => a + left[v]!);
+  final unsold = (refLeft / refTotal).clamp(0.0, 1.0);
+  final all = tickets * k;
+  return ScratchGame(
+    number: g.number,
+    name: g.name,
+    price: g.price,
+    priceEstimated: false,
+    overallOdds: g.odds,
+    link: '$_paBase/scratch-off/${g.slug}',
+    tiers: [
+      for (final e in printed.entries)
+        PrizeTier(e.key, all / (e.value * k), e.value * k,
+            (left[e.key] ?? (e.value * k * unsold).round()).clamp(0, e.value * k).toInt()),
+    ],
+  );
+}
+
+Future<StateResult> collectPA(Getter get) async {
+  final list = <({int number, String slug, String name, int price, double? odds})>[];
+  for (var page = 1; page <= 10; page++) {
+    final r = parsePaList(await get('$_paBase/api/v1/scratch-offs/games?page=$page&pageSize=50'));
+    list.addAll(r.games);
+    if (page * 50 >= r.total) break;
+  }
+  final games = await _pooled(list, 4, (g) async {
+    try {
+      final info = parsePaGame(await get('$_paBase/api/v1/scratch-offs/games/${g.number}'));
+      if (info.rules == null) return null;
+      final rules = parsePaRules(await get(info.rules!));
+      return paGame(g, info.left, rules.printed, rules.lifePrizes, rules.tickets);
+    } catch (_) {
+      return null;
+    }
+  });
+  return StateResult(games.whereType<ScratchGame>().toList(), null);
+}
+
+// -------------------------------------------------------------------- Ohio
+
+/// Ohio prize to dollars. Annuities are listed by their yearly amount
+/// ("$40K/YR FOR 25 YRS" = 40000); they count at roughly cash value, 62.5% of
+/// the total payout, as for New York. Cash Explosion "entry tickets" have no
+/// cash value and are left out (0).
+double ohPrizeValue(double value, String description) {
+  final d = description.toUpperCase();
+  if (d.contains('ENTRY')) return 0;
+  final years = RegExp(r'(\d+)\s*YRS').firstMatch(d);
+  if (years == null) return value;
+  return value * int.parse(years[1]!) * 0.625;
+}
+
+/// Converts tool/florida/ohio.mjs output: {"prizes":[{gameCode, gameName,
+/// ticketPrice, prizeRemainingValues:[{prizeValue, totalPrizes, prizesLeft,
+/// description}]}], "games":{"50":[{gameNumber, oddsOfWinning, closingDate,
+/// nodeAliasPath}], ...}}
+StateResult parseOh(String rawJson, DateTime now) {
+  final j = jsonDecode(rawJson) as Map<String, dynamic>;
+  final info = <String, Map<String, dynamic>>{};
+  for (final list in (j['games'] as Map<String, dynamic>).values) {
+    for (final g in list as List) {
+      final m = g as Map<String, dynamic>;
+      info['${m['gameNumber']}'.trim()] = m;
+    }
+  }
+  final games = <ScratchGame>[];
+  for (final g in j['prizes'] as List) {
+    final m = g as Map<String, dynamic>;
+    final code = '${m['gameCode']}'.trim();
+    final number = int.tryParse(code);
+    final i = info[code];
+    final price = (m['ticketPrice'] as num?)?.round() ?? 0;
+    if (number == null || i == null || price <= 0) continue;
+    final closing = DateTime.tryParse('${i['closingDate'] ?? ''}');
+    if (closing != null && closing.year > 2000 && closing.isBefore(now)) continue;
+    // "1 in 4.10", "1 in 4.40.", "1:3.60", "3.95": the last number.
+    final odds = RegExp(r'(\d+(?:\.\d+)?)\D*$').firstMatch('${i['oddsOfWinning'] ?? ''}');
+    final overall = odds == null ? 0.0 : double.parse(odds[1]!);
+    final levels = [
+      for (final t in (m['prizeRemainingValues'] as List? ?? const []))
+        (t as Map<String, dynamic>),
+    ];
+    final printed = levels.fold<int>(0, (a, t) => a + ((t['totalPrizes'] as num?)?.toInt() ?? 0));
+    final tickets = overall * printed;
+    if (tickets <= 0) continue;
+    final tiers = <PrizeTier>[];
+    for (final t in levels) {
+      final value = ohPrizeValue((t['prizeValue'] as num?)?.toDouble() ?? 0, '${t['description']}');
+      final total = (t['totalPrizes'] as num?)?.toInt() ?? 0;
+      final left = (t['prizesLeft'] as num?)?.toInt() ?? 0;
+      if (value <= 0 || total <= 0) continue;
+      tiers.add(PrizeTier(value, tickets / total, total, left.clamp(0, total).toInt()));
+    }
+    if (tiers.isEmpty) continue;
+    final path = '${i['nodeAliasPath'] ?? ''}'.toLowerCase();
+    games.add(ScratchGame(
+      number: number,
+      name: decodeHtml('${m['gameName']}').trim(),
+      price: price,
+      priceEstimated: false,
+      overallOdds: overall,
+      link: path.isEmpty ? null : 'https://www.ohiolottery.com$path',
+      tiers: tiers,
+    ));
+  }
+  return StateResult(games, null);
 }

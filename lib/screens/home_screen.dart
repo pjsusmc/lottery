@@ -103,6 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
+            if (kIsWeb) const Padding(padding: EdgeInsets.only(top: 4), child: VisitCount()),
           ],
         ),
     );

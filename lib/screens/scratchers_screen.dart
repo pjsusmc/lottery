@@ -52,16 +52,23 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
   Future<void> _useLocation({bool quiet = false}) async {
     if (_locating) return;
     setState(() => _locating = true);
-    final here = await StateLocator.instance.currentState();
+    ({String code, String name})? here;
+    try {
+      here = await StateLocator.instance.currentState();
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
     if (!mounted) return;
-    setState(() => _locating = false);
     final messenger = ScaffoldMessenger.of(context);
     void say(String m) => messenger.showSnackBar(SnackBar(content: Text(m)));
     if (here == null) {
-      if (!quiet) say('Location is off or not allowed, so the app can\'t tell your state.');
+      if (!quiet) {
+        say('Couldn\'t get your location (it may be off or not allowed). Pick a state from the list.');
+      }
       return;
     }
-    final supported = scratchStates.where((s) => s.code == here.code).firstOrNull;
+    final code = here.code;
+    final supported = scratchStates.where((s) => s.code == code).firstOrNull;
     if (supported == null) {
       say('You\'re in ${here.name}, which isn\'t available yet. Showing ${_state.name}.');
     } else if (supported != _state) {
@@ -156,11 +163,8 @@ class _ScratchersViewState extends State<ScratchersView> with WidgetsBindingObse
     return games;
   }
 
-  /// NC first (the default), then the rest by name.
-  static final _pickerStates = [
-    scratchStates.first,
-    ...(scratchStates.skip(1).toList()..sort((a, b) => a.name.compareTo(b.name))),
-  ];
+  /// Alphabetical by state name.
+  static final _pickerStates = [...scratchStates]..sort((a, b) => a.name.compareTo(b.name));
 
   Widget _statePicker() => Row(
         children: [

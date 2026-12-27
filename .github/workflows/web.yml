@@ -56,10 +56,17 @@ jobs:
           npx playwright install --with-deps chromium
           node florida.mjs "$RUNNER_TEMP/florida.json"
 
+      - name: Read Ohio prize data
+        # Same idea as Florida: the prize list only loads in a browser.
+        continue-on-error: true
+        working-directory: tool/florida
+        run: node ohio.mjs "$RUNNER_TEMP/ohio.json"
+
       - name: Collect lottery data
         # Falls back to the last published copy if a site can't be reached.
         env:
           FL_RAW: ${{ runner.temp }}/florida.json
+          OH_RAW: ${{ runner.temp }}/ohio.json
         run: >
           dart run tool/fetch_data.dart build/web/data
           "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data"

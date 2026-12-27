@@ -1,4 +1,4 @@
-// Parsers for SC, GA, FL, MS, TX, VA, NY, CA and OK scratch-off data, tested on snippets in
+// Parsers for SC, GA, FL, MS, TX, VA, NY, CA, OK, PA and OH scratch-off data, tested on snippets in
 // the same format as each state lottery's real pages (December 2026).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nc_lottery_picker/scratchers.dart';
@@ -230,5 +230,67 @@ void main() {
     expect(g.tiers.first.value, 100000);
     expect(g.tiers.last.remaining, 143612);
     expect(g.overallOdds, 2.89);
+  });
+  test('Pennsylvania: game list + top prizes left + rules table', () {
+    const list = '{"totalItems":2,"items":[{"gameNumber":"1808","gameName":"Let it Snow",'
+        '"slug":"let-it-snow-1808","ticketPrice":"\$30","odds":"1:2.85","isSalesEnded":false},'
+        '{"gameNumber":"1700","gameName":"Ended","slug":"x","ticketPrice":"\$5","isSalesEnded":true}]}';
+    final l = parsePaList(list);
+    expect(l.total, 2);
+    expect(l.games.single.number, 1808);
+    expect(l.games.single.odds, 2.85);
+
+    const game = '{"prizes":[{"tier":1,"desc":"\$1,000,000","remaining":"3"},'
+        '{"tier":2,"desc":"\$900","remaining":"10,800"}],'
+        '"rulesUrl":"https://www.pacodeandbulletin.gov/x.html","amendedRulesUrl":null}';
+    final info = parsePaGame(game);
+    expect(info.rules, 'https://www.pacodeandbulletin.gov/x.html');
+    expect(info.left, {1000000.0: 3, 900.0: 10800});
+
+    const rules = '<table><tr><td>Win With:</td><td>Win:</td><td>Approximate Odds Are 1 In:</td>'
+        '<td>Approximate No. Of Winners Per 3,600,000 Tickets:</td></tr>'
+        '<tr><td>\$30 w/ GOGGLES</td><td>\$30</td><td>12</td><td>300,000</td></tr>'
+        '<tr><td>\$450 x 2</td><td>\$900</td><td>800</td><td>4,500</td></tr>'
+        '<tr><td>FLURRIES</td><td>\$900</td><td>400</td><td>9,000</td></tr>'
+        '<tr><td>LIFE SYMBOL</td><td>\$500/WEEK/ LIFE</td><td>2,700,000</td><td>4</td></tr>'
+        '<tr><td>\$1,000,000</td><td>\$1,000,000</td><td>1,200,000</td><td>3</td></tr></table>';
+    final r = parsePaRules(rules);
+    expect(r.tickets, 3600000);
+    expect(r.printed, {30.0: 300000, 900.0: 13500, 1000000.0: 3});
+    expect(r.lifePrizes, 4);
+
+    final g = paGame(l.games.single, info.left, r.printed, 0, r.tickets)!;
+    expect(g.link, 'https://www.palottery.pa.gov/scratch-off/let-it-snow-1808');
+    // $900: 10,800 of 13,500 left = 80%, so the $30 level (not reported) is
+    // assumed 80% left too.
+    expect(g.tiers.last.value, 30);
+    expect(g.tiers.last.remaining, 240000);
+    expect(g.tiers.first.remaining, 3);
+
+    // "For life" prize: the site's value takes the rules' count.
+    final life = paGame(l.games.single, {350000.0: 1, 900.0: 10800}, r.printed, 4, r.tickets)!;
+    final lifeTier = life.tiers.firstWhere((t) => t.value == 350000);
+    expect(lifeTier.total, 4);
+    expect(lifeTier.remaining, 1);
+  });
+
+  test('Ohio: headless-browser prize list', () {
+    const raw = '{"prizes":[{"gameCode":"762 ","gameName":"Billion","ticketPrice":50.0,'
+        '"prizeRemainingValues":[{"prizeValue":100.0,"totalPrizes":5183958,"prizesLeft":1683492,"description":"\$ 100.00"},'
+        '{"prizeValue":50000.0,"totalPrizes":110,"prizesLeft":39,"description":"\$50K/YR FOR 20 YRS"},'
+        '{"prizeValue":0.0,"totalPrizes":500,"prizesLeft":100,"description":"ENTRY TICKET"}]},'
+        '{"gameCode":"999","gameName":"Closed","ticketPrice":5.0,"prizeRemainingValues":[{"prizeValue":5.0,"totalPrizes":10,"prizesLeft":1,"description":"\$5"}]}],'
+        '"games":{"50":[{"gameNumber":"762","oddsOfWinning":"1 in 4.10.","closingDate":"0001-01-01T00:00:00",'
+        '"nodeAliasPath":"/Games/Scratch-Offs/\$50-Games/Billion"}],'
+        '"5":[{"gameNumber":"999","oddsOfWinning":"1 in 4","closingDate":"2026-06-01T00:00:00","nodeAliasPath":"/x"}]}}';
+    final r = parseOh(raw, DateTime(2026, 12, 27));
+    final g = r.games.single; // 999 has closed
+    expect(g.number, 762);
+    expect(g.overallOdds, 4.10);
+    expect(g.link, r'https://www.ohiolottery.com/games/scratch-offs/$50-games/billion');
+    expect(g.tiers.length, 2); // entry ticket left out
+    expect(g.tiers.first.value, 50000 * 20 * 0.625);
+    expect(g.tiers.last.remaining, 1683492);
+    expect(g.totalTickets, closeTo(4.10 * 5184568, 1));
   });
 }
