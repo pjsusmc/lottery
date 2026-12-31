@@ -55,12 +55,45 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.confirmation_number_outlined), selectedIcon: Icon(Icons.confirmation_number), label: 'Scratch-offs'),
         ],
       ),
-      body: IndexedStack(
-        index: _tab,
+      body: Column(
         children: [
-          _drawGames(context),
-          _scratchOpened ? const ScratchersView() : const SizedBox.shrink(),
+          if (kIsWeb && tipUrl.isNotEmpty) _tipBar(context),
+          Expanded(
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                _drawGames(context),
+                _scratchOpened ? const ScratchersView() : const SizedBox.shrink(),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  /// "Enjoying this? Buy me a coffee", at the top of both screens (web only).
+  Widget _tipBar(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.secondaryContainer,
+      child: InkWell(
+        onTap: () => launchUrl(Uri.parse(tipUrl), webOnlyWindowName: '_blank'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.local_cafe_outlined, size: 18, color: scheme.onSecondaryContainer),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(tipLabel,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.w500)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -92,18 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-            if (kIsWeb && tipUrl.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Center(
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.local_cafe_outlined),
-                    label: const Text(tipLabel),
-                    onPressed: () => launchUrl(Uri.parse(tipUrl), webOnlyWindowName: '_blank'),
-                  ),
-                ),
-              ),
-            if (kIsWeb) const Padding(padding: EdgeInsets.only(top: 4), child: VisitCount()),
+            if (kIsWeb) const Padding(padding: EdgeInsets.only(top: 12), child: VisitCount()),
           ],
         ),
     );
